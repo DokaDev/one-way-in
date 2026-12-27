@@ -43,13 +43,14 @@ A program that does what it must not is ended with a report that names it. Anoth
 
 | Try | Expected |
 |---|---|
-| each privileged instruction, ports, `CR3`, the tables of the CPU, model specific registers | general protection fault, only this program ends |
+| each privileged instruction, ports, `CR3`, the tables of the CPU, model specific registers | the exception named in [cpu-rules.md](cpu-rules.md#what-a-program-may-execute), mostly a general protection fault, for some an invalid opcode. Only this program ends |
+| `VMMCALL` | without KVM an invalid opcode. With KVM no exception: the answer is an error of KVM, and the program goes on |
 | read, write and execute: the kernel image, the direct map, address 0, the pages of another program | page fault with the user bit |
 | write to its own code, execute its own data and its stack, run over its stack | page fault |
 | `INT` with the number of a gate that is not for programs | general protection fault with that number, not the exception it names |
 | request with an unknown number, all 64 bits of it | an error, the program goes on |
 | all registers full of known values, on every way | the preserved ones unchanged, the others hold nothing of the kernel, vector registers included |
-| flags set before the call: direction, alignment check, trap, nested task, I/O level | the kernel does not see them, the program gets back only what it may change |
+| flags set before the call: direction, alignment check, trap, nested task, I/O level | the kernel does not work with them, the program gets back only what it may change. Only `SYSCALL` can clear them all by its mask. The software interrupt leaves direction and alignment check, the call gate leaves all of them, so there the entry has to do it |
 | the stack pointer is 0, not canonical, or in the kernel, and the program calls | the call works, nothing is written there |
 | the call is the last instruction before the end of the lower half | `SYSRET` to an address that is not canonical. Only without KVM: some AMD CPUs malfunction when they execute code in that page ([cpu-rules.md](cpu-rules.md#sysret)). It cannot happen if the page is never given out |
 | with KVM instead: the kernel puts such an address into the return address before `SYSRET` | on an AMD CPU the exception comes in the program and not in the kernel |
@@ -92,4 +93,4 @@ After `SYSCALL` the kernel runs with the stack pointer of the program. Interrupt
 | from one program to another | give up the CPU, until the other one is back from its call |
 | exceptions | a page fault that the kernel answers, until the program goes on |
 
-In a virtual machine none of the ways in should leave it. That is to be checked, not believed.
+In a virtual machine the software interrupt, `SYSCALL`, the call gate, their ways back and a page fault should not leave it. That is to be checked, not believed. Invalid opcodes, debug exceptions, alignment checks and the first `IRETQ` after an `NMI` do leave it, so `SYSENTER`, `UD2`, single steps and `NMI`s are tried but not measured.
