@@ -38,7 +38,7 @@ mod inside;
 mod many;
 mod tables;
 
-use core::arch::naked_asm;
+use core::arch::{asm, naked_asm};
 use core::fmt;
 use core::ops::{Add, Sub};
 use core::sync::atomic::{AtomicU64, Ordering::Relaxed};
@@ -54,6 +54,7 @@ use crate::timer;
 use crate::turns::{self, End, Start};
 
 use forms::Form;
+use tables::LastEntry;
 
 /// How often a row is measured if its time is not the same in two ways. When the machine has other
 /// work, one of the two can fall into it.
@@ -71,6 +72,7 @@ pub fn all(protections: Protections) -> [u64; 2] {
     set_gate_for_programs(u64::from(TELL), tell);
     tables::set_for_forms(false);
     let mut rows = Rows::start(protections.smap);
+    rows.check_statistics();
     type Part = (bool, fn(&mut Rows));
     let parts: [Part; 7] = [
         (cfg!(feature = "measure-calls"), calls::all),
@@ -95,6 +97,11 @@ pub fn all(protections: Protections) -> [u64; 2] {
         let seen = matches!(exit, "yes" | "none");
         rows.check(name, "leaves the machine", u64::from(seen), 1);
     }
+    // If the clock were read before the work is done, one alone would seem to be shorter than in one go.
+    let work = Work::Chain;
+    let task = Task::new(Way::Interrupt, Job { work, ..job });
+    let what = "200 multiplications that wait for each other";
+    rows.row(format_args!("clock way=none"), &task, what);
     let one_alone = parts.iter().any(|(chosen, _)| *chosen);
     for (chosen, part) in parts {
         if chosen || !one_alone {
@@ -142,6 +149,8 @@ struct Said {
     by_partners: u64,
     /// The address of the last page fault while the times were taken.
     fault: u64,
+    /// Of the address in the task, while its program runs.
+    last_entry: LastEntry,
     /// The other base of `gs` while the program runs.
     base: u64,
 }
@@ -154,6 +163,7 @@ const NOTHING_SAID: Said = Said {
     behind: 0,
     by_partners: 0,
     fault: 0,
+    last_entry: LastEntry { level: 0, value: 0 },
     base: 0,
 };
 
@@ -193,6 +203,8 @@ extern "C" fn told(what: u64, first: u64, second: u64) {
             said.done = first;
             said.wrong |= second;
             said.fault = faults::last_address();
+            let address = TASK.borrow().as_ref().expect("a task").address;
+            said.last_entry = tables::last_entry(address);
         }
         Tell::Partner => {
             said.by_partners += first;
@@ -365,13 +377,24 @@ impl Rows {
                 self.fail(name, format_args!("a program ended with {end}"));
             }
         }
-        let by_partners = (programs - 1) * job.all() * u64::from(partner == Work::Partner);
+        let by_partners = match job.work {
+            Work::GiveUp => (job.size - 1) * job.all(),
+            _ => 0,
+        };
         self.check(name, "ticks", ran.counts.ticks, 0);
         self.check(name, "how often", said.done, expected_count(job));
         self.check(name, "by partners", said.by_partners, by_partners);
         self.check(name, "bits in the answers", said.wrong, 0);
         if job.work == Work::Access {
             self.check(name, "address of the last page fault", said.fault, address);
+        }
+        if let Some(form) = form {
+            let as_named = form.is_as_named(self.smap);
+            self.check(name, "code as named", u64::from(as_named), 1);
+            if form.parts.has(forms::TABLES) {
+                let [kernel, program] = forms::PAGE_TABLES.each_ref().map(|top| top.load(Relaxed));
+                self.check(name, "one table for both", u64::from(kernel == program), 0);
+            }
         }
         if job.work == Work::Request {
             let parts = form.map_or(forms::of_kernel(way, swaps), |form| form.parts);
@@ -384,8 +407,6 @@ impl Rows {
                     self.check(name, what, found, expected);
                 }
             }
-            let as_named = form.is_none_or(|form| form.is_as_named(self.smap));
-            self.check(name, "code as named", u64::from(as_named), 1);
             self.check(
                 name,
                 "the base is exchanged",
@@ -402,18 +423,23 @@ impl Rows {
         self.row_of(name, task.job, what, run)
     }
 
-    /// What the kernel does itself, on the main stack. `work` returns the bits that are wrong.
+    /// What the kernel does itself, on the main stack. `work` returns the bits that are wrong. `fault` is
+    /// the address of its page fault, or 0.
     fn row_in_kernel(
         &mut self,
         name: fmt::Arguments,
         job: Job,
         what: impl fmt::Display,
+        fault: u64,
         mut work: impl FnMut() -> u64,
     ) -> Option<Times> {
         let run = |rows: &mut Rows| {
             let _off = InterruptsOff::new();
             forget_times();
+            faults::forget_address();
             let timed = measured::time(job, &TIMES, &mut work);
+            let last = faults::last_address();
+            rows.check(name, "address of the last page fault", last, fault);
             rows.check(name, "how often", timed.done, job.all());
             rows.check(name, "bits in the answers", timed.wrong, 0);
             timed.total
@@ -474,6 +500,27 @@ impl Rows {
         );
         self.same(name, at_once, two_ways);
         Some(times)
+    }
+
+    /// With numbers of which the order is known.
+    fn check_statistics(&mut self) {
+        const COUNT: u64 = 1000;
+        for number in 0..COUNT {
+            // Each place once, as 7 has no divisor in common with their number.
+            TIMES[(number * 7 % COUNT) as usize].store(number, Relaxed);
+        }
+        let times = Times::take(COUNT as usize).expect("all numbers");
+        for (what, found, expected) in [
+            ("smallest", times.smallest, 0),
+            ("1 %", times.p1, 10),
+            ("median", times.median, 500),
+            ("99 %", times.p99, 990),
+            ("largest", times.largest, 999),
+            // From 10 to 990.
+            ("mean", times.mean, 500_000),
+        ] {
+            self.check(format_args!("statistics"), what, found, expected);
+        }
     }
 
     /// Whether the virtual machine is left each time the work is done.
@@ -615,6 +662,13 @@ impl fmt::Display for Ns {
         let ps = self.0.unsigned_abs();
         write!(f, "{sign}{}.{:02}", ps / 1000, ps % 1000 / 10)
     }
+}
+
+fn cr4() -> u64 {
+    let word;
+    // SAFETY: only reads the register.
+    unsafe { asm!("mov {}, cr4", out(reg) word, options(nomem, nostack, preserves_flags)) };
+    word
 }
 
 fn greatest_common_divisor(mut a: u64, mut b: u64) -> u64 {

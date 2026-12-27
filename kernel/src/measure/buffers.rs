@@ -46,6 +46,12 @@ fn distances(rows: &mut Rows) {
                     size,
                     tries: 500,
                 };
+                // The program is the only one, so it has the number 0.
+                let kernel = copy::buffer(0) as u64;
+                let (from, to) = match work {
+                    Work::ReadBuffer => (address, kernel),
+                    _ => (kernel, address),
+                };
                 let name = format_args!(
                     "distance {direction}=program bytes={size} destination_ahead_by={ahead}"
                 );
@@ -54,6 +60,8 @@ fn distances(rows: &mut Rows) {
                     ..Task::new(Way::SyscallSysret, job)
                 };
                 rows.row(name, &task, "the request, the bounds, the copy");
+                let distance = to.wrapping_sub(from) % PAGE_SIZE;
+                rows.check(name, "distance", distance, ahead);
             }
         }
     }
@@ -65,7 +73,9 @@ fn with_smap(rows: &mut Rows, smap: &str) {
         for size in (SMALLEST.ilog2()..=LARGEST.ilog2()).map(|bits| 1 << bits) {
             // Half of it on each side, but not more than half a page before the border.
             let across = TOGETHER + PAGE_SIZE - (size / 2).min(PAGE_SIZE / 2);
-            for (place, address) in [("start_of_page", TOGETHER), ("across_border", across)] {
+            for (place, address, borders) in
+                [("start_of_page", TOGETHER, 0), ("across_border", across, 1)]
+            {
                 let job = Job {
                     work,
                     rounds: (LARGEST / size).clamp(4, 64),
@@ -75,6 +85,9 @@ fn with_smap(rows: &mut Rows, smap: &str) {
                 let name = format_args!("{direction}=program bytes={size} place={place}");
                 let what = "the request, the check, the copy";
                 each_check(rows, name, smap, job, address, what);
+                let pages = (address + size - 1) / PAGE_SIZE - address / PAGE_SIZE + 1;
+                let expected = size.div_ceil(PAGE_SIZE) + borders;
+                rows.check(name, "pages", pages, expected);
             }
         }
     }
@@ -111,6 +124,9 @@ fn each_check(
             ..Task::new(Way::SyscallSysret, job)
         };
         let times = rows.row(name, &task, what);
+        let expected = u64::from(smap == "on");
+        rows.check(name, "bit in cr4", super::cr4() / SMAP % 2, expected);
+        rows.check(name, "stac and clac", u64::from(has_smap_code()), expected);
         if job.work == Work::Refused {
             // Only the copy that does not look before finds out by a page fault.
             let faulted = SAID.borrow().fault == address;
@@ -131,6 +147,15 @@ unsafe extern "C" {
     static smap_places_end: u64;
 }
 
+/// Bit in `CR4`.
+const SMAP: u64 = 1 << 21;
+
+/// Whether `stac` or `clac` is at the first of these places.
+fn has_smap_code() -> bool {
+    // SAFETY: the linker has put the address of 3 bytes of code here.
+    unsafe { (smap_places_start as *const [u8; 2]).read_volatile() == [0x0f, 0x01] }
+}
+
 const MOST_PLACES: usize = 64;
 /// The last byte of each instruction, which is the only one that differs between the two.
 static LAST_BYTES: [AtomicU8; MOST_PLACES] = [const { AtomicU8::new(0) }; MOST_PLACES];
@@ -139,7 +164,6 @@ static LAST_BYTES: [AtomicU8; MOST_PLACES] = [const { AtomicU8::new(0) }; MOST_P
 /// there instead, or they are there again.
 fn set_smap(on: bool) {
     const NOTHING: [u8; 3] = [0x0f, 0x1f, 0x00];
-    const SMAP: u64 = 1 << 21;
     let mut place = &raw const smap_places_start;
     let mut number = 0;
     while place != &raw const smap_places_end {

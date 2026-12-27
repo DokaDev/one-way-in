@@ -53,6 +53,12 @@ pub fn all(rows: &mut Rows) {
     for global in [false, true] {
         let entries = set_global(global);
         println!("GLOBAL kernel={global} entries={entries}");
+        let name = format_args!("global kernel={global}");
+        let bit = last_entry(PAGES.as_ptr() as u64).value & GLOBAL;
+        rows.check(name, "bit in the entry", bit, u64::from(global) * GLOBAL);
+        let bit = super::cr4() & GLOBAL_PAGES as u64;
+        let expected = u64::from(global) * GLOBAL_PAGES as u64;
+        rows.check(name, "bit in cr4", bit, expected);
         for (way, forms) in WAYS {
             for size in [0, 1, 8, 64, 512] {
                 let [same, other] = forms.map(|form| {
@@ -136,6 +142,30 @@ fn set_in_table(table: u64, level: u64, global: bool) -> u64 {
         }
     }
     count
+}
+
+/// Where the way through the tables ends for an address: at an entry that leads to memory or to nothing.
+#[derive(Clone, Copy)]
+pub struct LastEntry {
+    /// 0 is the lowest table.
+    pub level: u64,
+    pub value: u64,
+}
+
+/// In the tables in use.
+pub fn last_entry(address: u64) -> LastEntry {
+    let mut table = cpu::page_tables() & ADDRESS;
+    let mut level = 3;
+    loop {
+        let index = (address >> (12 + 9 * level)) % 512;
+        // SAFETY: a table in use.
+        let value = unsafe { memory::entry(table + index * 8) }.load(Relaxed);
+        if level == 0 || value & PRESENT == 0 || value & LARGE != 0 {
+            return LastEntry { level, value };
+        }
+        table = value & ADDRESS;
+        level -= 1;
+    }
 }
 
 /// Three tables, from the highest one of a program on, and the pages.

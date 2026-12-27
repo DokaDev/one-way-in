@@ -4,9 +4,9 @@
 //! Each part is measured in two ways: next to nothing but what an entry cannot do without (`least`),
 //! and next to all that the entry of the kernel does (`whole`). If the CPU did one thing after the
 //! other, both would be the same, and the parts together would be the difference between the two
-//! entries. `PART` lines have both, `SUM` lines all parts of a way together. They are differences
-//! between the medians of the rows, each from the fastest of three passes over all rows. What does not
-//! add up is not made to. There is a sum only for `SYSCALL`.
+//! entries. For `SYSCALL`, `PART` lines have both and the `SUM` line has all parts together. They are
+//! differences between the medians of the rows, each from the fastest of three passes over all rows.
+//! What does not add up is not made to.
 
 use crate::agreed::Instruction;
 use crate::entries::Way;
@@ -115,17 +115,28 @@ pub fn all(rows: &mut Rows) {
         }
     }
     for list in LISTS {
-        parts(rows, &seen, list);
+        // The one that is put together here has to be as long as the one that is not.
+        let whole = list[0].whole[1];
+        let way = way_of(&whole);
+        let times = [None, Some(whole)].map(|form| seen.fastest(way, form));
+        let name = format_args!("inside way={way} parts=of_kernel");
+        rows.same(
+            name,
+            AT_ONCE,
+            [("own", times[0]), ("put_together", times[1])],
+        );
     }
+    parts_of_syscall(&seen);
 }
 
-/// `list` begins with a part that the entry of the kernel has.
-fn parts(rows: &mut Rows, seen: &Seen, list: &[Part]) {
-    let (least, whole) = (list[0].least[0], list[0].whole[1]);
+/// Not for the entries from a gate. They have two speeds, further apart than any part takes, and tries of
+/// the same code change between them. So the difference between two of them says nothing.
+fn parts_of_syscall(seen: &Seen) {
+    let (least, whole) = (FROM_SYSCALL[0].least[0], FROM_SYSCALL[0].whole[1]);
     let way = way_of(&whole);
     let [least, whole] = [least, whole].map(|form| seen.fastest(way, Some(form)));
     let mut sums = [Ns::ZERO; 2];
-    for part in list {
+    for part in &FROM_SYSCALL {
         let [least, whole] = [part.least, part.whole].map(|forms| {
             let [without, with] = forms.map(|form| seen.fastest(way_of(&form), Some(form)));
             with - without
@@ -138,19 +149,11 @@ fn parts(rows: &mut Rows, seen: &Seen, list: &[Part]) {
             part.name, part.of_kernel
         );
     }
-    // An entry from a gate has two speeds, further apart than any part takes: tries of the same code change
-    // between them. A sum of such differences would say nothing.
-    if way == Way::SyscallSysret {
-        let [next_to_least, in_whole] = sums;
-        println!(
-            "SUM way={way} least={least} whole={whole} difference={} parts_next_to_least={next_to_least} parts_in_whole={in_whole}",
-            whole - least
-        );
-    }
-    // The one that is put together here has to be as long as the one that is not.
-    let name = format_args!("inside way={way} parts=of_kernel");
-    let own = seen.fastest(way, None);
-    rows.same(name, AT_ONCE, [("own", own), ("put_together", whole)]);
+    let [next_to_least, in_whole] = sums;
+    println!(
+        "SUM way={way} least={least} whole={whole} difference={} parts_next_to_least={next_to_least} parts_in_whole={in_whole}",
+        whole - least
+    );
 }
 
 fn way_of(form: &Form) -> Way {

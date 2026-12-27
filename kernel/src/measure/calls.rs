@@ -18,11 +18,7 @@ pub const WAYS: [Way; 5] = [
 pub fn all(rows: &mut Rows) {
     for (work, name, what) in [
         (Work::Loop, "none", "the registers set, counting"),
-        (
-            Work::Call,
-            "call",
-            "the same, call, one register set to 0, ret",
-        ),
+        (Work::Call, "call", "the same, call, one register set, ret"),
     ] {
         both(
             rows,

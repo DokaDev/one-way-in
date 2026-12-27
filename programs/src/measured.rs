@@ -28,7 +28,7 @@ pub enum Work {
     Cpuid = 1,
     /// Going round and counting, as in the ones below, with the registers set as for a request.
     Loop = 2,
-    /// A call of a function that returns 0.
+    /// A call of a function that returns 1.
     Call = 3,
     /// The request for nothing.
     Request = 4,
@@ -36,7 +36,7 @@ pub enum Work {
     Access = 5,
     /// So many (`size`) requests for nothing in the shared page, and one to look at it.
     Page = 6,
-    /// Reading from so many pages.
+    /// Reading from so many pages. A 1 is where it is to read.
     Read = 7,
     /// The request for nothing, then the same.
     RequestAndRead = 8,
@@ -52,10 +52,12 @@ pub enum Work {
     WriteBuffer = 13,
     /// The kernel is to read so many bytes there, but has to refuse it because a page is missing.
     Refused = 14,
+    /// Many multiplications, each of which needs the result of the one before.
+    Chain = 15,
 }
 
 impl Work {
-    const ALL: [Self; 15] = [
+    const ALL: [Self; 16] = [
         Self::Empty,
         Self::Cpuid,
         Self::Loop,
@@ -71,6 +73,7 @@ impl Work {
         Self::ReadBuffer,
         Self::WriteBuffer,
         Self::Refused,
+        Self::Chain,
     ];
 
     pub fn from_number(number: u64) -> Option<Self> {

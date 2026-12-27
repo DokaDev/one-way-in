@@ -11,11 +11,14 @@ use crate::call::Calls;
 use crate::measured::{
     BEFORE, Job, PAGES_TOGETHER, TELL, TOGETHER, TRIES, Tell, Timed, Work, time, time_stamp,
 };
-use crate::numbers::ring::{ANSWER, ANSWERED, ASKED};
+use crate::numbers::ring::{ANSWER, ANSWERED, ASKED, FIRST_ARGUMENT};
 use crate::numbers::{Error, REFUSED, Request};
 use crate::page;
 
 static TIMES: [AtomicU64; TRIES] = [const { AtomicU64::new(0) }; TRIES];
+
+/// Arguments for the request for nothing. The one for a sum would not answer with 0.
+const FOR_NOTHING: [u64; 6] = [1, 0, 0, 0, 0, 0];
 
 /// The same loop for each instruction, so that the choice between them is not in it.
 macro_rules! for_each_instruction {
@@ -63,6 +66,12 @@ macro_rules! instead_of_a_request {
 pub fn all(calls: Calls, job: u64, second: u64) -> ! {
     let job = Job::from_word(job).expect("something to measure");
     tell(Tell::Begin, 0, 0);
+    if matches!(job.work, Work::Read | Work::RequestAndRead) {
+        for page in 0..job.size as usize {
+            let line = page % 64;
+            Together(page * 512 + line * 8).of_all().store(1, Relaxed);
+        }
+    }
     match job.work {
         Work::Empty => say(job, time(job, &TIMES, || 0)),
         Work::Cpuid => {
@@ -74,28 +83,49 @@ pub fn all(calls: Calls, job: u64, second: u64) -> ! {
         }
         Work::Loop => say(job, time(job, &TIMES, || instead_of_a_request!(""))),
         Work::Call => {
-            let call = || instead_of_a_request!("call {nothing}", nothing = nothing);
+            // Only the function sets `rax` to 1.
+            let call = || instead_of_a_request!("call {one}", one = one) ^ 1;
             say(job, time(job, &TIMES, call));
         }
+        Work::Chain => {
+            let chain = || {
+                let mut number = 1_u64;
+                // SAFETY: only computes.
+                unsafe {
+                    asm!(
+                        ".rept 200",
+                        "imul {number}, {number}",
+                        ".endr",
+                        number = inout(reg) number,
+                        options(nomem, nostack),
+                    );
+                }
+                number ^ 1
+            };
+            say(job, time(job, &TIMES, chain));
+        }
         Work::Access => say(job, time(job, &TIMES, || access(second))),
-        Work::Read => say(job, time(job, &TIMES, || read(job.size))),
+        Work::Read => say(job, time(job, &TIMES, || read(job.size) ^ job.size)),
         Work::Request => {
             for_each_instruction!(calls, |calls| {
-                let nothing = || calls.request(Request::Nothing, [0; 6]);
+                let nothing = || calls.request(Request::Nothing, FOR_NOTHING);
                 say(job, time(job, &TIMES, nothing));
             });
             registers(calls);
         }
         Work::RequestAndRead => for_each_instruction!(calls, |calls| {
-            let both = || calls.request(Request::Nothing, [0; 6]) | read(job.size);
+            let both = || calls.request(Request::Nothing, FOR_NOTHING) | read(job.size) ^ job.size;
             say(job, time(job, &TIMES, both));
         }),
         Work::Page => for_each_instruction!(calls, |calls| {
             let mut asked = 0;
-            say(
-                job,
-                time(job, &TIMES, || in_page(calls, &mut asked, job.size)),
-            );
+            let mut timed = time(job, &TIMES, || in_page(calls, &mut asked, job.size));
+            // The last ones are still there, each with its number.
+            for request in asked - job.size..asked {
+                let argument = page::word(page::place(request) + FIRST_ARGUMENT);
+                timed.wrong |= argument.load(Relaxed) ^ request;
+            }
+            say(job, timed);
         }),
         Work::GiveUp => {
             for_each_instruction!(calls, |calls| {
@@ -120,11 +150,28 @@ pub fn all(calls: Calls, job: u64, second: u64) -> ! {
                 Work::WriteBuffer => (Request::WriteBuffer, job.size),
                 _ => (Request::ReadBuffer, REFUSED | Error::Missing as u64),
             };
+            // Before the first copy the two buffers are not the same.
+            const IN_KERNEL: u8 = 1;
+            const HERE: u8 = 2;
+            let buffer = [second, job.size, 0, 0, 0, 0];
+            if job.work != Work::Refused {
+                fill(second, job.size, IN_KERNEL);
+                calls.request(Request::ReadBuffer, buffer);
+                fill(second, job.size, HERE);
+            }
             for_each_instruction!(calls, |calls| {
                 let copy = || calls.request(request, [second, job.size, 0, 0, 0, 0]) ^ answer;
                 let mut timed = time(job, &TIMES, copy);
                 if job.work != Work::Refused {
-                    timed.wrong |= there_and_back(calls, second, job.size);
+                    // Now both hold what was read or written.
+                    let first = if job.work == Work::ReadBuffer {
+                        HERE
+                    } else {
+                        IN_KERNEL
+                    };
+                    timed.wrong |= wrong_bytes(second, job.size, first);
+                    timed.wrong |= calls.request(Request::WriteBuffer, buffer) ^ job.size;
+                    timed.wrong |= wrong_bytes(second, job.size, first);
                 }
                 say(job, timed);
             });
@@ -188,21 +235,22 @@ fn give_up_once(calls: Calls, job: Job, number: u64) {
     tell(Tell::Done, done, WRONG.of_all().load(Relaxed));
 }
 
-/// Whether bytes get into the kernel and back again. Returns the bits that are wrong.
-fn there_and_back(calls: Calls, address: u64, length: u64) -> u64 {
-    let place = |offset| {
-        let address = (address + offset) as *mut u8;
+/// The bytes from this address on, each with what it is to hold. With another `first` all are others.
+fn bytes(address: u64, length: u64, first: u8) -> impl Iterator<Item = (&'static AtomicU8, u8)> {
+    (0..length).map(move |offset| {
         // SAFETY: the kernel has mapped the buffer for this row, and nobody else uses it now.
-        unsafe { AtomicU8::from_ptr(address) }
-    };
-    let value = |offset: u64| (offset % 251) as u8 + 1;
-    let arguments = [address, length, 0, 0, 0, 0];
-    (0..length).for_each(|offset| place(offset).store(value(offset), Relaxed));
-    let mut wrong = calls.request(Request::ReadBuffer, arguments) ^ length;
-    (0..length).for_each(|offset| place(offset).store(0, Relaxed));
-    wrong |= calls.request(Request::WriteBuffer, arguments) ^ length;
-    (0..length).fold(wrong, |wrong, offset| {
-        wrong | u64::from(place(offset).load(Relaxed) ^ value(offset))
+        let byte = unsafe { AtomicU8::from_ptr((address + offset) as *mut u8) };
+        (byte, first + (offset % 251) as u8)
+    })
+}
+
+fn fill(address: u64, length: u64, first: u8) {
+    bytes(address, length, first).for_each(|(byte, value)| byte.store(value, Relaxed));
+}
+
+fn wrong_bytes(address: u64, length: u64, first: u8) -> u64 {
+    bytes(address, length, first).fold(0, |wrong, (byte, value)| {
+        wrong | u64::from(byte.load(Relaxed) ^ value)
     })
 }
 
@@ -211,7 +259,7 @@ fn there_and_back(calls: Calls, address: u64, length: u64) -> u64 {
 fn in_page(calls: Calls, asked: &mut u64, count: u64) -> u64 {
     let first = *asked;
     for request in first..first + count {
-        page::put(request, Request::Nothing as u64, [0; 6]);
+        page::put(request, Request::Nothing as u64, [request, 0, 0, 0, 0, 0]);
     }
     *asked += count;
     page::word(ASKED).store(*asked, Ordering::Release);
@@ -223,12 +271,12 @@ fn in_page(calls: Calls, asked: &mut u64, count: u64) -> u64 {
 }
 
 /// One word from each page, in another line of the cache each, so that they do not all want the same
-/// place there. All are 0.
+/// place there. Returns their sum.
 #[inline(always)]
 fn read(pages: u64) -> u64 {
     (0..pages).fold(0, |all, page| {
         let word = Together((page * 512 + page % 64 * 8) as usize);
-        all | word.of_all().load(Relaxed)
+        all + word.of_all().load(Relaxed)
     })
 }
 
@@ -257,8 +305,8 @@ fn access(address: u64) -> u64 {
 }
 
 #[unsafe(naked)]
-extern "C" fn nothing() {
-    naked_asm!("xor eax, eax", "ret")
+extern "C" fn one() {
+    naked_asm!("mov eax, 1", "ret")
 }
 
 /// Says what a request leaves in the registers that it may change.

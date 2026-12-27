@@ -72,6 +72,11 @@ pub unsafe fn clear(number: usize) {
     unsafe { BUFFERS[number].0.get().write_bytes(0, 1) };
 }
 
+/// Where the kernel keeps the bytes of the program with this number.
+pub fn buffer(number: usize) -> *mut u8 {
+    BUFFERS[number].0.get().cast()
+}
+
 /// Between the buffer of the running program and its memory at this address. Both numbers are as the
 /// program gave them. Returns the length.
 pub fn copy(access: Access, address: u64, length: u64) -> Result<u64, Error> {
@@ -127,7 +132,7 @@ fn through_direct_map(access: Access, pieces: &Pieces) {
 
 /// At the addresses of the running program. Finds out itself if there is nothing.
 pub fn copy_unchecked(access: Access, range: UserRange) -> Result<(), Error> {
-    let buffer = BUFFERS[turns::running()].0.get().cast::<u8>();
+    let buffer = buffer(turns::running());
     let program = range.start() as *mut u8;
     let (to, from) = match access {
         Access::Read => (buffer, program),

@@ -350,8 +350,10 @@ impl Form {
             &[0x0f, 0x1f, 0x00]
         };
         let cleared = if has(IRETQ) { 20 } else { 15 };
+        // And the `pop` behind it.
+        const WRITE_CR3: [u8; 4] = [0x0f, 0x22, 0xd8, 0x58];
         // With how each one begins, and its length.
-        let pieces: [(bool, &[u8], usize); 22] = [
+        let pieces: [(bool, &[u8], usize); 24] = [
             (has(FROM), &[0xf6, 0x44, 0x24, 0x10, 3], 17),
             (has(ADDRESS), &[0x50, 0x0f, 0x20, 0xd0], 13),
             (
@@ -365,14 +367,16 @@ impl Form {
             (has(STACK), &[0x48, 0x89, 0x25], 14),
             (has(FRAME), &[0x6a, PROGRAM_DATA as u8, 0xff, 0x35], 13),
             (has(STACK) && !has(FRAME), &[0xff, 0x35], 9),
-            (has(TABLES), &[0x50, 0x48, 0x8b, 0x05], 12),
+            (has(TABLES), &[0x50, 0x48, 0x8b, 0x05], 8),
+            (has(TABLES), &WRITE_CR3, 4),
             (has(SAVE), &[0x50, 0x51, 0x52, 0x53, 0x55], 27),
             (has(STI), &[0xfb], 1),
             (has(REQUEST), &[0x50, 0x4c, 0x89, 0xd1, 0xe8], 13),
             (has(CLEAR), &[0x31, 0xd2, 0x31, 0xf6, 0x31, 0xff], cleared),
             (has(CLI), &[0xfa], 1),
             (has(SAVE), &[0x48, 0x89, 0x44, 0x24, 15 * 8], 32),
-            (has(TABLES), &[0x50, 0x48, 0x8b, 0x05], 12),
+            (has(TABLES), &[0x50, 0x48, 0x8b, 0x05], 8),
+            (has(TABLES), &WRITE_CR3, 4),
             (has(FRAME) && !has(IRETQ), &[0x59, 0x48, 0x83, 0xc4, 8], 8),
             (has(STACK) && !has(FRAME), &[0x41, 0x5b, 0x59, 0x5c], 4),
             (has(SWAPGS), &[0x0f, 0x01, 0xf8], 3),
