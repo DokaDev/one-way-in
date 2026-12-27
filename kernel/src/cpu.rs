@@ -4,14 +4,41 @@
 use core::arch::asm;
 use core::arch::x86_64::{__cpuid, __cpuid_count, _rdtsc};
 use core::cell::{RefCell, RefMut};
+use core::sync::atomic::{AtomicU64, Ordering::Relaxed};
 
 const INTERRUPTS: u64 = 1 << 9;
 
-fn interrupts_are_on() -> bool {
+fn flags() -> u64 {
     let flags: u64;
     // SAFETY: only reads the flags. No `nomem`: what needs interrupts off stays behind this.
     unsafe { asm!("pushfq", "pop {}", out(reg) flags, options(preserves_flags)) };
-    flags & INTERRUPTS != 0
+    flags
+}
+
+fn interrupts_are_on() -> bool {
+    flags() & INTERRUPTS != 0
+}
+
+const DIRECTION: u64 = 1 << 10;
+const LEVEL: u64 = 0b11 << 12;
+const NESTED_TASK: u64 = 1 << 14;
+const ALIGNMENT_CHECK: u64 = 1 << 18;
+
+/// The flags of a program that the kernel must not run with. Without `SMAP` there is no `clac`, and the
+/// alignment check flag means nothing in the kernel.
+static NOT_IN_KERNEL: AtomicU64 = AtomicU64::new(DIRECTION | LEVEL | NESTED_TASK);
+
+pub fn not_in_kernel() -> u64 {
+    NOT_IN_KERNEL.load(Relaxed)
+}
+
+/// In a handler: what a program can have set must be cleared by now.
+#[track_caller]
+pub fn check_flags() {
+    assert!(
+        flags() & not_in_kernel() == 0,
+        "flags of a program in the kernel"
+    );
 }
 
 /// Turns interrupts off for as long as the result lives, then on again if they were on.
@@ -132,6 +159,9 @@ pub fn protect() -> Protections {
         smap: features.ebx & 1 << 20 != 0,
         umip: features.ecx & 1 << 2 != 0,
     };
+    if protections.smap {
+        NOT_IN_KERNEL.fetch_or(ALIGNMENT_CHECK, Relaxed);
+    }
     let mut on = 0;
     for (has, bit) in [
         (protections.smep, SMEP),

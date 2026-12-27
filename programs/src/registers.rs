@@ -227,6 +227,72 @@ pub fn flags_often(calls: Calls, value: u64, count: u64) -> u64 {
     ends.fold(FINISHED, |all, end| if all == FINISHED { end } else { all })
 }
 
+/// Is cut off at any place of its loop, and has to find everything unchanged.
+pub fn spin(flags: u64, time_left: u64) -> u64 {
+    let given: [u64; 13] = core::array::from_fn(|register| known(3, 1, register));
+    let mut found = [0_u64; 15];
+    // SAFETY: writes only to `found` and to the stack. Between the two `popfq` nothing depends on the
+    // flags. All registers but the stack pointer are written down before and loaded again.
+    unsafe {
+        asm!(
+            "push rbx",
+            "push rbp",
+            "push rdi",
+            "push rsi",
+            "push rdx",
+            "mov rbx, rcx",
+            ".irp n, 12,11,10,9,8,7,6,5,4,3,2,1,0",
+            "push [rbx + 8 * \\n]",
+            ".endr",
+            "pop rax", "pop rbx", "pop rdx", "pop rsi", "pop rdi", "pop rbp", "pop r8", "pop r9",
+            "pop r10", "pop r11", "pop r12", "pop r13", "pop r14",
+            "mov r15, rsp",
+            "pop rcx",
+            "popfq",
+            "3:",
+            "dec rcx",
+            "jnz 3b",
+            "pushfq",
+            "sub rsp, 8",
+            "push r15", "push r14", "push r13", "push r12", "push r11", "push r10", "push r9", "push r8",
+            "push rbp", "push rdi", "push rsi", "push rdx", "push rbx", "push rax",
+            // Flags as the compiled code needs them, then all of it to `found`.
+            "push 2",
+            "popfq",
+            "mov rdi, [rsp + 16 * 8]",
+            "mov rsi, rsp",
+            "mov ecx, 14",
+            "rep movsq",
+            "mov rax, [rsp + 15 * 8]",
+            "mov [rdi], rax",
+            "add rsp, 17 * 8",
+            "pop rbp",
+            "pop rbx",
+            inout("rdi") found.as_mut_ptr() => _,
+            inout("rsi") flags | ALWAYS => _,
+            inout("rdx") time_left => _,
+            inout("rcx") given.as_ptr() => _,
+            out("rax") _, out("r8") _, out("r9") _, out("r10") _, out("r11") _, out("r12") _,
+            out("r13") _, out("r14") _, out("r15") _,
+        );
+    }
+    let same = found[..13] == given;
+    if same && found[14] & !ARITHMETIC == flags | ALWAYS {
+        FINISHED
+    } else {
+        0
+    }
+}
+
+/// As after a reset, and the segments are empty.
+pub fn are_vectors_new() -> bool {
+    let (vectors, [control, control_x87]) = read_vectors();
+    vectors == [0; 16 * 4]
+        && control as u32 == 0x1f80
+        && control_x87 as u16 == 0x37f
+        && read_segments() == [0; 4]
+}
+
 pub fn stack_pointer(calls: Calls, stack_pointer: u64) -> u64 {
     let mut given = core::array::from_fn(|register| known(1, 1, register));
     given[RAX] = Request::Sum as u64;

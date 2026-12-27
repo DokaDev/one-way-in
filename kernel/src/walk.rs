@@ -72,6 +72,8 @@ pub struct Walk {
     turn: usize,
     /// The breakpoint at the first instruction can come a second time after the `NMI` there.
     skip: bool,
+    /// The flags with which `request` begins.
+    pub flags_inside: u64,
     pub places: [Place; MOST],
 }
 
@@ -82,6 +84,7 @@ const OFF: Walk = Walk {
     count: 0,
     turn: 0,
     skip: false,
+    flags_inside: 0,
     places: [Place {
         rip: 0,
         flags: 0,
@@ -159,6 +162,7 @@ pub fn debug(frame: &mut Frame, status: u64) -> bool {
         let back = unsafe { (frame.rsp as *const u64).read() };
         set_breakpoint(BACK, Some(back));
         walk.state = State::Inside;
+        walk.flags_inside = frame.rflags & !(TRAP | RESUME);
         return true;
     }
     let number = walk.next;

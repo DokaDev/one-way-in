@@ -5,6 +5,7 @@ use core::fmt;
 use core::sync::atomic::Ordering::Relaxed;
 
 use crate::agreed::Program;
+use crate::cpu;
 use crate::entries::{self, Way};
 use crate::exceptions;
 use crate::memory::Page;
@@ -16,6 +17,7 @@ use super::registers::is_right;
 use super::{LIMIT_US, beside_work, report, together};
 
 const TRAP: u64 = 1 << 8;
+const INTERRUPTS: u64 = 1 << 9;
 /// Direction, level, nested task and alignment check.
 const FLAGS: u64 = 1 << 10 | 3 << 12 | 1 << 14 | 1 << 18;
 
@@ -51,6 +53,10 @@ fn nmi_at_every_place(way: Way, gs: &str, mask: &str) {
         "not_every_place"
     } else if agree != places.len() {
         "built_and_real_differ"
+    } else if places.iter().any(is_open) {
+        "interrupts_too_early_or_too_late"
+    } else if walk.flags_inside & (cpu::not_in_kernel() | INTERRUPTS) != INTERRUPTS {
+        "flags_of_program_inside"
     } else {
         "every_place"
     };
@@ -98,6 +104,14 @@ fn rules(way: Way, mask: &str, first: u64, walk: &Walk) {
             ),
         );
     }
+}
+
+/// An interrupt here would be on the stack of the program, or its handler would have the base of the
+/// program and believe that it is that of the kernel.
+fn is_open(place: &Place) -> bool {
+    let wrong_base = place.seen.iter().flatten().any(|seen| seen.wrong & 1 != 0);
+    let swaps = entries::SWAPS.load(Relaxed) != 0;
+    place.flags & INTERRUPTS != 0 && (place.stack_of_program || swaps && wrong_base)
 }
 
 fn is_seen(place: &Place, by: usize) -> bool {

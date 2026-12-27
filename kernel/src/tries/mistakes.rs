@@ -133,7 +133,8 @@ pub fn length_changes() {
             shared_with: Some(0),
             ..Start::new(Program::ChangeLength, way, [0; 2])
         };
-        let ([end, _], _) = known(|| together([ask, change], LIMIT_US, TURN_US));
+        // Nobody is cut off: the other one has its turn when the kernel gives up the CPU, and only then.
+        let ([end, _], _) = known(|| together([ask, change], LIMIT_US, LIMIT_US));
         let came_out = match end {
             End::Asked(count) => Text::new(format_args!("{count}_bytes")),
             _ => Text::new(format_args!("something_else")),

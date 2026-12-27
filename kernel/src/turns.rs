@@ -321,6 +321,7 @@ pub fn traced(rip: u64) {
 
 /// The interrupt of the timer, with the code segment that it came from.
 pub extern "C" fn tick(code_segment: u64) {
+    cpu::check_flags();
     // Before the switch: the next one runs outside of this interrupt.
     timer::end_of_interrupt();
     go_on(|now| {

@@ -40,11 +40,15 @@ pub fn all(protections: Protections) -> [u64; 2] {
             mistakes::return_to(way, gs);
             between::every_place(way, gs);
         }
+        if !swaps {
+            between::trapped();
+        }
         forbidden::all(gs, protections);
+        registers::over_a_cut(gs);
+        inside::nothing_left(gs);
         inside::all(gs);
     }
     entries::set_swaps(false);
-    between::trapped();
     for check in Check::ALL {
         copy::set_check(check);
         buffers::all(check);
@@ -105,9 +109,15 @@ fn together<const N: usize>(starts: [Start; N], limit_us: u64, turn_us: u64) -> 
     let numbers = starts.map(|start| turns::start(&start));
     let work = turns::start(&Start::new(Program::Work, way, [STEPS, 0]));
     let ran = turns::run(limit_us, turn_us);
-    let right = ran.ends[work] == Some(End::Asked(result_of_work(STEPS)));
+    // A run that is cut off on purpose can be over before the work is.
+    let right = ran.ends[work] == Some(End::Asked(result_of_work(STEPS)))
+        || limit_us < LIMIT_US && ran.ends[work] == Some(End::TimeOver);
     // Nothing that is tried goes on when the program beside it is disturbed.
-    assert!(right, "the work beside it ended with {:x?}", ran.ends[work]);
+    assert!(
+        right,
+        "the work beside it ended with {:x?}, limit {limit_us} us",
+        ran.ends[work]
+    );
     (
         numbers.map(|number| ran.ends[number].expect("was started")),
         ran,

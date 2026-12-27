@@ -9,6 +9,7 @@ use core::sync::atomic::{AtomicU64, Ordering::Relaxed};
 
 use crate::careless;
 use crate::copy;
+use crate::cpu;
 use crate::entries::{self, SWAPS, clear_alignment_check, swap_if_from_program, way_back};
 use crate::machine;
 use crate::segments::{self, Table};
@@ -211,6 +212,7 @@ pub fn expect(vector: u64, addresses: Range<u64>) {
 
 /// Called by the entries. Returns to go on with what is in the frame then.
 extern "C" fn exception(frame: &mut Frame, cr2: u64) {
+    cpu::check_flags();
     // The other bits of a selector in the frame say which segment it was.
     let from_program = frame.cs & 3 == 3;
     let status = if frame.vector == DEBUG {

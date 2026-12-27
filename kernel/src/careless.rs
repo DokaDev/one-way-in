@@ -8,8 +8,8 @@ use core::sync::atomic::{AtomicU64, Ordering::Relaxed};
 use one_way_in::numbers::{ARGUMENTS, Error};
 use one_way_in::{Access, UserRange};
 
-use crate::agreed::{Careless, LENGTH_WORD};
-use crate::copy::{FAULT, LOWER_HALF, copy_in_two_steps};
+use crate::agreed::{ASK, Careless, LENGTH_WORD};
+use crate::copy::{FAULT, LOWER_HALF, copy_in_two_steps, copy_unchecked};
 use crate::cpu::{self, InterruptsOff};
 use crate::entries::Way;
 use crate::pages;
@@ -35,9 +35,7 @@ pub fn request(number: u64, arguments: [u64; ARGUMENTS]) -> Option<Result<u64, E
     }
     let [address, length, ..] = arguments;
     Some(match Careless::from_number(number)? {
-        // SAFETY: not sound without `SMAP`, which is what the try shows. The program that is made for
-        // it hands over an address of its own.
-        Careless::Use => Ok(unsafe { use_address(address) }),
+        Careless::Use => use_after_copies(address),
         Careless::Execute => {
             EXECUTES.store(address, Relaxed);
             // SAFETY: as above, without `SMEP`. The program has a function there that returns.
@@ -57,6 +55,23 @@ pub fn request(number: u64, arguments: [u64; ARGUMENTS]) -> Option<Result<u64, E
             Ok(0)
         }
     })
+}
+
+/// The copy lets the kernel use the addresses, and has to take that back at its end and after a fault.
+/// Returns what the kernel finds if one of the uses goes through.
+fn use_after_copies(address: u64) -> Result<u64, Error> {
+    let mut found = 0;
+    for (from, length) in [(address, 8), (ASK, 8)] {
+        // The second one is never there.
+        let _ = copy_unchecked(Access::Read, UserRange::new(from, length)?);
+        // SAFETY: not sound without `SMAP`, which is what the try shows. The program that is made for
+        // it hands over an address of its own.
+        found = unsafe { use_address(address) };
+        if found & !0xffff != FAULT {
+            break;
+        }
+    }
+    Ok(found)
 }
 
 /// Outside of the copy, and without `stac`.

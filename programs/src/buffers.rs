@@ -35,6 +35,19 @@ fn own_memory() -> [Range<u64>; 3] {
     ]
 }
 
+/// The end of the stack that is reached last, the area and the shared page.
+pub fn is_memory_new() -> bool {
+    own_memory()
+        .into_iter()
+        .all(|mut memory| memory.all(|address| get(address) == 0))
+}
+
+/// What the kernel gives if it has not taken anything from this program.
+pub fn is_kernel_buffer_new(calls: Calls) -> bool {
+    fill(LARGEST, 0xff);
+    request(calls, Request::WriteBuffer, area(), LARGEST) == LARGEST && count(LARGEST, 0) == LARGEST
+}
+
 /// The first bytes of the area.
 pub fn fill(length: u64, value: u8) {
     (0..length).for_each(|offset| put(area() + offset, value));

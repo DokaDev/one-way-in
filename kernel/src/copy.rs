@@ -85,7 +85,6 @@ pub fn copy_in_two_steps(
     range: UserRange,
     between: impl FnOnce() -> Result<UserRange, Error>,
 ) -> Result<u64, Error> {
-    let buffer = BUFFERS[turns::running()].0.get().cast::<u8>();
     let check = CHECK.load(Relaxed);
     let pieces = if check == Check::Bounds as u64 {
         None
@@ -95,9 +94,9 @@ pub fn copy_in_two_steps(
     let range = between()?;
     match pieces {
         Some(pieces) if check == Check::DirectMap as u64 => {
-            through_direct_map(access, &pieces, buffer);
+            through_direct_map(access, &pieces);
         }
-        _ => at_addresses(access, range, buffer)?,
+        _ => copy_unchecked(access, range)?,
     }
     Ok(range.length())
 }
@@ -109,7 +108,8 @@ fn find(access: Access, range: UserRange) -> Result<Pieces, Error> {
     })
 }
 
-fn through_direct_map(access: Access, pieces: &Pieces, mut buffer: *mut u8) {
+fn through_direct_map(access: Access, pieces: &Pieces) {
+    let mut buffer = BUFFERS[turns::running()].0.get().cast::<u8>();
     for piece in pieces.iter() {
         let program = memory::direct(piece.physical) as *mut u8;
         let length = piece.length as usize;
@@ -125,7 +125,9 @@ fn through_direct_map(access: Access, pieces: &Pieces, mut buffer: *mut u8) {
     }
 }
 
-fn at_addresses(access: Access, range: UserRange, buffer: *mut u8) -> Result<(), Error> {
+/// At the addresses of the running program. Finds out itself if there is nothing.
+pub fn copy_unchecked(access: Access, range: UserRange) -> Result<(), Error> {
+    let buffer = BUFFERS[turns::running()].0.get().cast::<u8>();
     let program = range.start() as *mut u8;
     let (to, from) = match access {
         Access::Read => (buffer, program),

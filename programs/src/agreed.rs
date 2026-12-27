@@ -111,6 +111,11 @@ numbered! {
         FlagsOften = 21,
         /// A request with the trap flag set and this stack pointer. (The stack pointer.)
         Trapped = 22,
+        /// Runs with known values in the registers and these flags set, without a request. (The flags,
+        /// for how long.)
+        Spin = 23,
+        /// Looks whether it finds anything of the kernel or of an earlier program.
+        Fresh = 24,
         /// Times what it does. (A `Job`, see measured.rs, and a number for some of them.)
         Measure = 99,
     }
@@ -181,6 +186,10 @@ numbered! {
         VectorError = 52,
         /// Ends with what is in `rax` afterwards.
         Vmmcall = 53,
+        /// Through the call gate, with the request for nothing.
+        CallGate = 54,
+        /// `INT` with the number that is the second argument.
+        Int = 55,
     }
 }
 

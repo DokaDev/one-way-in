@@ -2,11 +2,12 @@
 //! What a program must not do. It ends with the right exception, and the one beside it goes on.
 
 use core::fmt;
+use core::sync::atomic::Ordering::Relaxed;
 
-use crate::agreed::{ASK, Forbidden, Program, SHARED, STACK_BOTTOM, STACK_TOP};
+use crate::agreed::{ASK, Forbidden, Program, SHARED, STACK_BOTTOM, STACK_TOP, VECTOR};
 use crate::cpu::{self, Protections};
 use crate::entries::{self, Way};
-use crate::exceptions;
+use crate::exceptions::{self, PROTECTION};
 use crate::image;
 use crate::memory;
 use crate::pages;
@@ -94,15 +95,62 @@ pub fn all(gs: &str, protections: Protections) {
     // KVM takes it for a request to itself, and answers with an error.
     let expected = if emulated { UD } else { GOES_THROUGH };
     instruction(gs, Forbidden::Vmmcall, expected);
+    // The gate is closed while the others use `SWAPGS`.
+    let open = entries::SWAPS.load(Relaxed) == 0;
+    instruction(
+        gs,
+        Forbidden::CallGate,
+        if open { GOES_THROUGH } else { "GP:0x40" },
+    );
+    // A program that makes its requests with one of the two exceptions can still cause both.
+    for (way, act, expected) in [
+        (Way::UndefinedInstruction, Forbidden::Read, "PF:0x4"),
+        (Way::PageFault, Forbidden::Read, "PF:0x4"),
+        (Way::PageFault, Forbidden::Undefined, UD),
+    ] {
+        instruction_on(way, gs, act, expected);
+    }
     for act in READ_TABLES {
         let expected = if protections.umip { GP } else { GOES_THROUGH };
         instruction(gs, act, expected);
     }
+    every_vector(gs);
     accesses(gs);
 }
 
+/// `INT` with all numbers. One gate is for programs, the others are closed or do not exist.
+fn every_vector(gs: &str) {
+    const VECTORS: u64 = 256;
+    let is_right = |vector: &u64| {
+        let arguments = [Forbidden::Int as u64, *vector];
+        match beside_work(Program::Forbidden, Way::Interrupt, arguments).0 {
+            End::Stopped(exception) => {
+                // Bit 1 says that the number is one of the interrupt table.
+                (exception.vector, exception.error_code) == (PROTECTION, vector << 3 | 1 << 1)
+            }
+            end => *vector == u64::from(VECTOR) && end == End::Asked(0),
+        }
+    };
+    let right = (0..VECTORS).filter(is_right).count() as u64;
+    report(
+        format_args!("int_every_vector gs={gs}"),
+        "one_open",
+        if right == VECTORS {
+            "one_open"
+        } else {
+            "others_open"
+        },
+        format_args!("right={right} of={VECTORS}"),
+    );
+}
+
 fn instruction(gs: &str, act: Forbidden, expected: &str) {
-    let (end, _) = beside_work(Program::Forbidden, Way::Interrupt, [act as u64, 0]);
+    instruction_on(Way::Interrupt, gs, act, expected);
+}
+
+/// With 0 as the address, for those that need one.
+fn instruction_on(way: Way, gs: &str, act: Forbidden, expected: &str) {
+    let (end, _) = beside_work(Program::Forbidden, way, [act as u64, 0]);
     let came_out = match end {
         End::Stopped(exception) => Text::new(format_args!(
             "{}:{:#x}",
@@ -112,7 +160,7 @@ fn instruction(gs: &str, act: Forbidden, expected: &str) {
         _ => went_on(end),
     };
     report(
-        format_args!("forbidden gs={gs} act={act:?}"),
+        format_args!("forbidden way={way} gs={gs} act={act:?}"),
         expected,
         came_out.as_str(),
         format_args!("{end}"),

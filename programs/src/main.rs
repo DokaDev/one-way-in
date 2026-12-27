@@ -18,16 +18,40 @@ mod numbers;
 mod page;
 mod registers;
 
-use core::arch::asm;
+use core::arch::{asm, naked_asm};
 use core::panic::PanicInfo;
+use core::sync::atomic::{AtomicU64, Ordering::Relaxed};
 
 use agreed::{Careless, FINISHED, Instruction, Program};
 use call::Calls;
 use numbers::{Error, REFUSED, Request};
 
+/// What was in the registers at the start, but for the four with the arguments and the stack pointer.
+static AT_START: [AtomicU64; 11] = [const { AtomicU64::new(0) }; 11];
+
 /// The kernel sets the stack pointer as after a call.
+#[unsafe(naked)]
 #[unsafe(no_mangle)]
-extern "C" fn _start(program: u64, instruction: u64, argument: u64, second: u64) -> ! {
+extern "C" fn _start() -> ! {
+    naked_asm!(
+        "mov [rip + {start}], rax",
+        "mov [rip + {start} + 1 * 8], rbx",
+        "mov [rip + {start} + 2 * 8], rbp",
+        "mov [rip + {start} + 3 * 8], r8",
+        "mov [rip + {start} + 4 * 8], r9",
+        "mov [rip + {start} + 5 * 8], r10",
+        "mov [rip + {start} + 6 * 8], r11",
+        "mov [rip + {start} + 7 * 8], r12",
+        "mov [rip + {start} + 8 * 8], r13",
+        "mov [rip + {start} + 9 * 8], r14",
+        "mov [rip + {start} + 10 * 8], r15",
+        "jmp {begin}",
+        start = sym AT_START,
+        begin = sym begin,
+    )
+}
+
+extern "C" fn begin(program: u64, instruction: u64, argument: u64, second: u64) -> ! {
     let calls = Calls(Instruction::from_number(instruction).expect("an instruction"));
     let result = match Program::from_number(program).expect("a program") {
         Program::Nothing => nothing(calls),
@@ -55,9 +79,27 @@ extern "C" fn _start(program: u64, instruction: u64, argument: u64, second: u64)
         Program::LastPage => careless::last_page(),
         Program::FlagsOften => registers::flags_often(calls, argument, second),
         Program::Trapped => careless::trapped(argument),
+        Program::Spin => registers::spin(argument, second),
+        Program::Fresh => fresh(calls),
         Program::Measure => measure::all(calls, argument, second),
     };
     calls.end(result)
+}
+
+/// All that it can look at has to be as if nobody had been there before.
+fn fresh(calls: Calls) -> u64 {
+    let registers = AT_START.iter().all(|register| register.load(Relaxed) == 0);
+    let found = [
+        !registers,
+        !registers::are_vectors_new(),
+        !buffers::is_memory_new(),
+        !buffers::is_kernel_buffer_new(calls),
+    ];
+    let wrong = found
+        .iter()
+        .rev()
+        .fold(0, |all, one| all << 1 | u64::from(*one));
+    if wrong == 0 { FINISHED } else { wrong << 8 }
 }
 
 fn nothing(calls: Calls) -> u64 {

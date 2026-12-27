@@ -67,6 +67,28 @@ pub fn known(way: Way, gs: &str) {
     );
 }
 
+/// Two programs that make no request are cut off with known values in their registers, one of them with
+/// flags that the kernel must not have.
+pub fn over_a_cut(gs: &str) {
+    const TURNS: u64 = 6;
+    /// Direction, nested task, alignment check and identification.
+    const FLAGS: u64 = 1 << 10 | 1 << 14 | 1 << 18 | 1 << 21;
+    let time = timer::from_us(TURNS * TURN_US);
+    let starts = [0, FLAGS].map(|flags| Start::new(Program::Spin, Way::Interrupt, [flags, time]));
+    let (ends, Ran { counts, .. }) = together(starts, LIMIT_US, TURN_US);
+    let came_out = match (ends.into_iter().all(is_right), counts.cuts) {
+        (_, 0) => "never_cut_off",
+        (true, _) => RIGHT,
+        (false, _) => "wrong",
+    };
+    report(
+        format_args!("over_a_cut gs={gs}"),
+        RIGHT,
+        came_out,
+        format_args!("{} {} cuts={}", ends[0], ends[1], counts.cuts),
+    );
+}
+
 /// Each of these flags set before the request, then all of them.
 pub fn flags(way: Way, gs: &str) {
     const FLAGS: [(&str, u64); 7] = [

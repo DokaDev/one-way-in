@@ -16,6 +16,34 @@ pub fn all(gs: &str) {
     page_changes(gs);
 }
 
+/// Programs that fill all they can reach, one after the other, and then one that looks what is left.
+pub fn nothing_left(gs: &str) {
+    const TIME_US: u64 = 2000;
+    let way = Way::SyscallSysret;
+    let time = timer::from_us(TIME_US) << 8 | 1;
+    let before = [
+        (Program::Registers, [time, 0]),
+        (Program::Page, [40, 0]),
+        // Fills all its memory, wherever the buffer is.
+        (Program::WriteBuffer, [0, 1]),
+        (Program::Buffers, [time, 0]),
+    ];
+    for (program, arguments) in before {
+        beside_work(program, way, arguments);
+    }
+    let (end, _) = beside_work(Program::Fresh, way, [0; 2]);
+    report(
+        format_args!("new_program gs={gs}"),
+        "finds_nothing",
+        if is_right(end) {
+            "finds_nothing"
+        } else {
+            "finds_something"
+        },
+        format_args!("{end}"),
+    );
+}
+
 /// The next program has the same number, and so the same stack in the kernel.
 fn next_is_right() -> bool {
     is_right(beside_work(Program::Page, Way::SyscallSysret, [40, 0]).0)

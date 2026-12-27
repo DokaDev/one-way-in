@@ -3,7 +3,9 @@
 
 use core::arch::asm;
 
-use crate::agreed::Forbidden;
+use crate::agreed::{Forbidden, Instruction};
+use crate::call::Calls;
+use crate::numbers::Request;
 
 /// For `LGDT` and `LIDT`, if they went through: a table without entries.
 static NO_TABLE: [u16; 5] = [0; 5];
@@ -90,6 +92,28 @@ pub fn act(which: u64, address: u64) -> u64 {
                 "vxorps xmm0, xmm0, xmm0",
                 "vdivss xmm0, xmm0, xmm0",
                 control = in(reg) &0_u32,
+            ),
+            Forbidden::CallGate => {
+                Calls(Instruction::Gate).request(Request::Nothing, [0; 6]);
+            }
+            // The number is part of the instruction. Each of these has 4 bytes.
+            Forbidden::Int => asm!(
+                "lea rdx, [rip + 2f]",
+                "lea rcx, [rdx + 4 * rcx]",
+                "call rcx",
+                "jmp 3f",
+                "2:",
+                ".set number_of_int, 0",
+                ".rept 256",
+                ".byte 0xcd, number_of_int",
+                "ret",
+                "nop",
+                ".set number_of_int, number_of_int + 1",
+                ".endr",
+                "3:",
+                inout("rcx") address => _,
+                inout("rax") Request::Nothing as u64 => _,
+                clobber_abi("C"),
             ),
             Forbidden::Vmmcall => {
                 let answer: u64;
