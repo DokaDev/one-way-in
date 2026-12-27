@@ -14,6 +14,25 @@ Beside every program that is tried another one calculates with requests of its o
 
 That the kernel does not work with the flags of the program is only seen from the outside here: nothing goes wrong.
 
+## Requests in the shared page
+
+3169 requests of 7 kinds, 200 rounds of 0 to 32 of them, looked at on every way in: every answer is right. Among them are unknown numbers, buffers, giving up the CPU in the middle of a round, and a look at the page from inside the page, which is refused.
+
+## Addresses from a program
+
+34 ranges, each read and written by the kernel, on each of the three ways to check: lengths 0, 1, 64 KiB, 64 KiB and 1, 2^63, 2^64 - 1; the kernel, the direct map, another program, both sides of the end of the lower half, not canonical, over 2^64, gaps, read-only pages. `SYSCALL` with `SYSRET`, without `SWAPGS`.
+
+| Way to check | A range that belongs to the program | One that does not | A page is missing behind others |
+|---|---|---|---|
+| page tables, then the addresses of the program | right bytes, nothing else changed | refused with the right error, nothing changed | refused, nothing changed |
+| bounds, then the addresses of the program | same | same | refused, **but the bytes before the missing page have been written** |
+| page tables, then the direct map | same | same | refused, nothing changed |
+
+- The program looks for changed bytes in its buffer area, the shared page and the lowest page of its stack.
+- `STAC` and `CLAC` are around one instruction, `REP MOVSB`. It is also the only one of the kernel that may cause a page fault. With the other two ways it never does.
+- Three programs with buffers of 64 KiB cut each other off, also in the middle of a copy: every program gets its own bytes back.
+- A program that is refused a read may have changed the buffer that the kernel keeps for it, with bounds only. No other program sees that.
+
 ## Where the debug exception comes if the program has set the trap flag
 
 | Way back | The exception comes |
