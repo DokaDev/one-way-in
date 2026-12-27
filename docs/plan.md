@@ -82,7 +82,7 @@ After `SYSCALL` the kernel runs with the stack pointer of the program. Interrupt
 | what is in it | stack, saving registers, clearing registers, `SWAPGS`, each left out or added alone |
 | buffers | 8 bytes to 64 KiB on every way to check, `SMAP` on and off |
 | many requests | 1 to 256 in the shared page for each way in |
-| other page tables | the kernel not mapped while the program runs: two writes of `CR3`, with and without process numbers (`PCID`) |
+| other page tables | the kernel not mapped while the program runs: two writes of `CR3`. The CPU used here has no process numbers (`PCID`), so every write removes the translations that are not global |
 | from one program to another | give up the CPU, until the other one is back from its call |
 | exceptions | a page fault that the kernel answers, until the program goes on |
 
