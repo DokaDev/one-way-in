@@ -148,7 +148,8 @@ MISTAKES = [
     *(m(ENTRIES, f"mask: {bit} left out",
         ("const MASK: u64 = TRAP | INTERRUPTS | DIRECTION | LEVEL | NESTED_TASK | ALIGNMENT_CHECK;",
          "const MASK: u64 = (TRAP | INTERRUPTS | DIRECTION | LEVEL | NESTED_TASK | ALIGNMENT_CHECK) & !" + bit + ";"),
-        without_effect="No program can change its level, so it is 0 before the call too" if bit == "LEVEL" else None)
+        without_effect={"LEVEL": "No program can change its level, so it is 0 before the call too",
+                        "DIRECTION": {"tcg": "Without KVM SYSCALL always clears this flag"}}.get(bit))
       for bit in "TRAP INTERRUPTS DIRECTION LEVEL NESTED_TASK ALIGNMENT_CHECK".split()),
 
     # Base of gs.
@@ -268,7 +269,8 @@ MISTAKES = [
     m(CPU, "programs may write the base of gs", ("let mut on = 0;", "let mut on = 1 << 16;")),
     m(CPU, "programs may read the performance counters", ("let mut on = 0;", "let mut on = 1 << 8;")),
     m(CPU, "alignment check counts for programs",
-      ('"and {word}, {mask}",', '"or {word}, {mask}",'), ("mask = in(reg) !ALIGNMENT_MASK,", "mask = in(reg) ALIGNMENT_MASK,")),
+      ('"and {word}, {mask}",', '"or {word}, {mask}",'), ("mask = in(reg) !ALIGNMENT_MASK,", "mask = in(reg) ALIGNMENT_MASK,"),
+      without_effect={"tcg": "QEMU without KVM does not have this check"}),
 
     # Gates and segments.
     m(ENTRIES, "gate for requests closed to programs",
@@ -293,7 +295,8 @@ MISTAKES = [
     m(SEGMENTS, "data of the kernel open to programs", ("0x00cf_9300_0000_ffff", "0x00cf_f300_0000_ffff")),
     m(SEGMENTS, "task state segment open to programs", ("0x89 << 40", "0xe9 << 40"),
       without_effect="In 64-bit mode nothing that a program may execute uses it"),
-    m(SEGMENTS, "SYSRET without the level in the selectors", ("pub const SYSRET_BASE: u16 = 0x18 | 3;", "pub const SYSRET_BASE: u16 = 0x18;")),
+    m(SEGMENTS, "SYSRET without the level in the selectors", ("pub const SYSRET_BASE: u16 = 0x18 | 3;", "pub const SYSRET_BASE: u16 = 0x18;"),
+      without_effect={"tcg": "Without KVM SYSRET puts the level in by itself"}),
     m(SEGMENTS, "table of allowed ports inside the task state segment", ("TASK_STATE[25].store(size << 16, Relaxed);", "TASK_STATE[25].store(0, Relaxed);")),
 
     # Exceptions.
