@@ -1,0 +1,89 @@
+# Plan
+
+## Parts used
+
+- The loader and the machine of [first-light](https://github.com/DokaDev/first-light), as a submodule.
+- Start, segments, exceptions, timer and the switch "switch inside" of [whose-turn-is-it](https://github.com/DokaDev/whose-turn-is-it). Programs take turns in a plain ring. Whose turn it is, is not the question here.
+- The page tables of the loader stay in use for the kernel. [fault-on-purpose](https://github.com/DokaDev/fault-on-purpose) knows no pages for programs. Each program gets a few tables of its own, at fixed addresses in the lower half: code, constants, data, one page shared with the kernel, stack, and gaps between them.
+- The programs are part of the kernel image and are copied from there. They are built for themselves and share only the numbers of the requests with the kernel.
+
+## Ways in
+
+| Way | In | Out | The CPU changes the stack | The CPU turns interrupts off |
+|---|---|---|---|---|
+| software interrupt | `INT n` | `IRETQ` | yes | yes |
+| fast call | `SYSCALL` | `SYSRET` | no | by a mask |
+| fast call, slow way back | `SYSCALL` | `IRETQ` | no | by a mask |
+| call gate | far `CALL` | far `RET` | yes | no |
+| exception | an access or an instruction that is not allowed | `IRETQ` | yes | yes |
+| shared page | nothing, the kernel looks at the requests when it runs anyway | | | |
+
+`SYSENTER` is to be refused by an AMD CPU in 64-bit mode. That is tried, not used.
+
+The same requests on all ways: nothing, a sum of six numbers, a buffer from the program, a buffer to the program, give up the CPU, end.
+
+What stays the same over a call is one rule for all ways: the registers that an ordinary call preserves are unchanged, the result is in one register, and all others hold nothing that comes from the kernel.
+
+## Addresses from a program
+
+| Way to check | Before the copy | If a page is missing |
+|---|---|---|
+| look into the page tables | every page of the range | refused before the first byte |
+| only compare with the bounds of the lower half | two comparisons | a page fault in the kernel, which goes on at a place named before |
+| look into the page tables and copy through the direct map | every page | refused, and the pages of the program are never used by the kernel |
+| no address at all | | the data is in registers or in the shared page |
+
+With `SMAP` a use of such an address outside the copy is an exception. With `SMEP` the kernel cannot execute what belongs to a program.
+
+## What is tried
+
+A program that does what it must not is ended with a report that names it. Another program runs beside it and has to finish its work with the right result, and the kernel has to end by itself.
+
+| Try | Expected |
+|---|---|
+| each privileged instruction, ports, `CR3`, the tables of the CPU, model specific registers | general protection fault, only this program ends |
+| read, write and execute: the kernel image, the direct map, address 0, the pages of another program | page fault with the user bit |
+| write to its own code, execute its own data and its stack, run over its stack | page fault |
+| `INT` with the number of a gate that is not for programs | general protection fault with that number, not the exception it names |
+| request with an unknown number, all 64 bits of it | an error, the program goes on |
+| all registers full of known values, on every way | the preserved ones unchanged, the others hold nothing of the kernel, vector registers included |
+| flags set before the call: direction, alignment check, trap, nested task, I/O level | the kernel does not see them, the program gets back only what it may change |
+| the stack pointer is 0, not canonical, or in the kernel, and the program calls | the call works, nothing is written there |
+| the call is the last instruction before the end of the lower half | `SYSRET` to an address that is not canonical: on an AMD CPU the exception comes in the program. It cannot happen if that last page is never given out |
+| address and length: in the kernel, over the end of the lower half, around 2^64, a gap in the middle, read-only, length 0, largest length | refused with an error, no byte outside changed, in all ways to check |
+| the length lies in memory and another program changes it between check and use | with two reads the kernel copies more than it checked. With one read it does not |
+| the page is taken away between check and use | page fault in the kernel, the call ends with an error |
+| the kernel uses an address of the program by mistake | without `SMAP` nobody notices, with it an exception |
+| a program ends inside a call, or is cut off inside one | the stack in the kernel is its own, the next one is not disturbed |
+| two programs inside a call at the same time, with one stack for both | one returns into the call of the other |
+| requests in the shared page, while a program changes every word of it at any time | the kernel never leaves the page and never loops for good |
+
+What goes wrong on purpose ends in the kernel's own report, with a limit in time. Only what comes out differently from what is expected counts as a failure.
+
+## Between the first instruction and the own stack
+
+After `SYSCALL` the kernel runs with the stack pointer of the program. Interrupts are off by the mask, but three things may still come: an exception of the kernel itself, a debug exception if the mask leaves the trap flag on, and an interrupt that cannot be turned off (`NMI`).
+
+- If the program has set its stack pointer to an address in the kernel and the trap flag is not masked, the CPU writes the frame of the debug exception there. With the mask, or with a stack from the task state segment, it does not.
+- `NMI`: the CPU sends itself one through its interrupt controller. With the debug exception on a stack of its own the kernel goes through its entry and its way out one instruction at a time, and at a chosen place the `NMI` comes. So every place has its turn.
+- With `SWAPGS` the handler cannot tell from the saved code segment whether the exchange has happened yet. At how many places does a handler that believes the code segment have the wrong one?
+
+## Checks
+
+- Which range belongs to a program, and the requests in the shared page, are decided by code that touches no hardware. It also runs as an ordinary program, against a second, slow version, with every combination near the edges, and with a shared page that changes between any two reads.
+- Every run with KVM and without it.
+- Mistakes are put in on purpose, one at a time, to see whether the checks notice.
+
+## Measurements
+
+| What | How |
+|---|---|
+| one call | the request for nothing on every way, against an ordinary call in the program |
+| what is in it | stack, saving registers, clearing registers, `SWAPGS`, each left out or added alone |
+| buffers | 8 bytes to 64 KiB on every way to check, `SMAP` on and off |
+| many requests | 1 to 256 in the shared page for each way in |
+| other page tables | the kernel not mapped while the program runs: two writes of `CR3`, with and without process numbers (`PCID`) |
+| from one program to another | give up the CPU, until the other one is back from its call |
+| exceptions | a page fault that the kernel answers, until the program goes on |
+
+In a virtual machine none of the ways in should leave it. That is to be checked, not believed.
