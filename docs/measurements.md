@@ -5,7 +5,8 @@
 Times are ns for one time. Each cell is the middle one of the medians of the 10 boots, and in brackets the smallest and the largest of them if they differ. A median is over 500 to 5000 tries. Short work was done 4 to 100 times in a row and the time divided.
 
 - What was done only once in a try has the two looks at the clock in it, 20 ns, and the clock moves in steps of 10. That is only the column "one alone".
-- In most rows most boots are close together, and one to three of them are slower, by up to 1.8 times. In 471 of the 643 rows the middle six boots are within 5 %, all ten in 114. So the middle one says more than the range. What makes a boot slower in a row was not found.
+- One boot alone misleads. About one of ten medians is at least 1.25 times that of the fastest boot in the same row, up to 2.3 times. It is not a slow boot: in every boot it is 46 to 80 other rows, often some in a row, and none is slow in more than 5 boots. So the middle one says more than the range. In nine of ten rows it is less than 5 % above the fastest, at most 19 %.
+- What makes a row slow was not found. The logs have no time of day and no single tries, and the row that only computes is measured once in a boot. It was the same in all 10.
 - Every row was found in a second way in the same boot: the same work in one go, without a look at the clock in between. If the two do not agree the row is measured again, three times at most. That happened 31 times in the 10 boots, and no row was left without agreement.
 - The clock was compared with a timer. With KVM that comparison is allowed to be off by 1 in 200, so all times could be too long or too short by that.
 - Which mistakes in the measuring code would be noticed: [mistakes.md](mistakes.md#measuring).
