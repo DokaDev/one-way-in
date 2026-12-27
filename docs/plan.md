@@ -69,7 +69,9 @@ What goes wrong on purpose ends in the kernel's own report, with a limit in time
 After `SYSCALL` the kernel runs with the stack pointer of the program. Interrupts are off by the mask, but three things may still come: an exception of the kernel itself, a debug exception if the mask leaves the trap flag on, and an interrupt that cannot be turned off (`NMI`).
 
 - If the program has set its stack pointer to an address in the kernel and the trap flag is not masked, the CPU writes the frame of the debug exception there. With the mask, or with a stack from the task state segment, it does not.
-- `NMI`: the CPU sends itself one through its interrupt controller. With the debug exception on a stack of its own the kernel goes through its entry and its way out one instruction at a time, and at a chosen place the `NMI` comes. So every place has its turn.
+- `NMI`: with the debug exception on a stack of its own the kernel goes through its entry and its way out one instruction at a time. At a chosen place an `NMI` is to come, so that every place has its turn. Two ways, which have to agree:
+  - The debug handler builds the frame of an `NMI` for this place and jumps to the `NMI` handler. That tries what the handler decides, not the CPU.
+  - A real one. Sent from the debug handler it would come in that handler, because only an `NMI` holds back others. So a first one is sent, whose handler sends the second and goes back to the debug handler without `IRETQ`. The second one waits until the `IRETQ` of the debug handler, and comes at the chosen place.
 - With `SWAPGS` the handler cannot tell from the saved code segment whether the exchange has happened yet. At how many places does a handler that believes the code segment have the wrong one?
 
 ## Checks
