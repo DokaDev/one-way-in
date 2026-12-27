@@ -219,12 +219,19 @@ impl Seen {
         };
         // A row that failed makes the boot fail, whatever the differences are then.
         let median = times.map_or(Ns::ZERO, |times| Ns::of(times.median, AT_ONCE));
+        let fastest = place.map_or(median, |entry| entry.fastest.min(median));
         *place = Some(Entry {
             way,
             parts,
-            fastest: place.map_or(median, |entry| entry.fastest.min(median)),
+            fastest,
             last_pass: pass,
         });
+        rows.check(
+            format_args!("inside way={way} pass={pass}"),
+            "fastest is longer",
+            (fastest > median).into(),
+            0,
+        );
     }
 
     fn fastest(&self, way: Way, form: Option<Form>) -> Ns {

@@ -22,6 +22,7 @@ import shutil
 import subprocess
 import sys
 
+sys.dont_write_bytecode = True  # no __pycache__ next to the tools
 import kernel_mistakes
 from kernel_mistakes import m
 
@@ -172,8 +173,7 @@ MISTAKES = {
           ("if part.of_kernel {", 'if part.of_kernel || part.name == "swapgs" {'),
           hole="Nothing says how long the parts are together: what does not add up is not made to"),
         m(PART + "inside.rs", "passes: the slowest",
-          ("entry.fastest.min(median)", "entry.fastest.max(median)"),
-          hole="The passes can be as far apart as the entries"),
+          ("entry.fastest.min(median)", "entry.fastest.max(median)")),
     ],
     "measure-faults": [
         m(PROGRAM, "access: to a page that is there",
