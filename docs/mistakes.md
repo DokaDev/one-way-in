@@ -82,8 +82,8 @@ Could show, but no try looks there. This too is from reading:
 | an `NMI` ends the program that it comes in | An `NMI` outside of the walk. It would end the machine |
 
 - 199 of the 205 were noticed with the tries of `8c61420`, the other six only after the tries had changed. Not all 213 were booted again with the last state of the tries. 25 were, the six above among them: 23 noticed, 2 without effect, as expected.
-- The timer that is not set again is noticed by the limit of 45 s alone, in both boots that are in the logs. Nothing says what is wrong.
-- 11 are noticed only because the program that works beside each try ends in another way than it should. Each was booted twice for that. Only the second boot is in the log.
+- The timer that is not set again is noticed by the limit of 45 s alone, in all four boots that are in the logs. Nothing says what is wrong.
+- 11 are noticed only because the program that works beside each try ends in another way than it should. Each was booted twice for that, once more with the present tries. Both boots ended in the same way, after the same try. For two of them, the gates that are closed to programs, the code of the exception names the gate.
 - Two are noticed by the check of an index in a list that is full, which was not made for them: the status of the debug exception not taken back, and any length allowed.
 - With the table of allowed ports inside the task state segment a program ended the whole machine, through the port that is there for the end of the tries.
 - `r9` and `r11` show only because of what this compiler leaves in them. Another one may leave 0.
