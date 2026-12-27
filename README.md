@@ -3,7 +3,7 @@
 Research notes: programs that run outside the kernel, and the ways they get into it, x86_64.
 All ways lead into the same kernel, with the same requests.
 
-2026-12-27: started. Nothing is tried yet.
+2026-12-27: started. The kernel starts, reports exceptions and ends. No program runs yet.
 
 ## Questions
 
