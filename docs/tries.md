@@ -9,7 +9,7 @@ Beside every program that is tried another one calculates with requests of its o
 | Tried | Came out |
 |---|---|
 | known values in all registers, the 256-bit registers, their control registers, the segment registers. Three such programs take turns for 20 ms, and are cut off about 20 times, also inside the kernel | every program finds its own values, and nothing of the kernel or of another program |
-| flags set before the call: trap, direction, I/O level, nested task, alignment check, identification, and all at once | the program gets them back, but for the I/O level, which it cannot change, and the trap flag, which the kernel takes away after the exception |
+| flags set before the call: trap, direction, I/O level, nested task, alignment check, identification, and all at once | the program gets them back, but for the I/O level, which it cannot change, and the trap flag, which the kernel takes away after the exception. That comes exactly once, behind the request |
 | stack pointer 0, 8, not aligned, not canonical, or in a page of the kernel | the request is carried out, the stack pointer is the same afterwards, and the page of the kernel is unchanged |
 
 The kernel also looks at its own flags, where a request begins and at the start of the handlers of the timer and of the exceptions: direction, I/O level, nested task and alignment check are never set there.
@@ -19,7 +19,7 @@ Without a request:
 | Tried | Came out |
 |---|---|
 | two programs that only count are cut off again and again, with known values in 13 registers. One of them has direction, nested task, alignment check and identification set | registers and flags are unchanged |
-| four programs that fill registers, vector registers, their memory and the buffer in the kernel, one after the other, then a new one that looks | everything is 0 or as after a reset, also the buffer in the kernel |
+| four programs that fill registers, vector registers, their memory and the buffer in the kernel, one after the other, then a new one that looks. The same for one that begins when the timer cuts off a program with values in 13 registers | everything is 0 or as after a reset, also the buffer in the kernel |
 
 ## Requests in the shared page
 
@@ -130,7 +130,7 @@ Through the call gate the flag comes along into the kernel. The first exception 
 
 ## Forbidden
 
-88 acts, 54 with an instruction and 34 with an address, each once with `SWAPGS` and once without it.
+89 acts, 55 with an instruction and 34 with an address, each once with `SWAPGS` and once without it.
 
 | Tried | Came out |
 |---|---|
@@ -139,11 +139,12 @@ Through the call gate the flag comes along into the kernel. The first exception 
 | `CLAC`, `STAC`, `WRGSBASE`, `SYSENTER`, `UD2` | invalid opcode |
 | `IRETQ`, a far jump, `MOV DS`, `MOV SS` with a selector of the kernel | general protection fault that names the selector |
 | `INT n` for a page fault, a debug exception, a breakpoint, the timer, a gate that does not exist | general protection fault that names the gate, not the exception |
-| `INT n` with all 256 numbers, beside the 88 | one is the way in, the other 255 end like that |
+| `INT n` with all 256 numbers, beside the 89 | one is the way in, the other 255 end like that |
 | far `CALL` through the call gate, while the kernel has closed it because of `SWAPGS` | general protection fault that names the selector |
 | a program whose way in is `UD2` or a page fault causes the same exception at another place, or the other one | the exception, not a request |
 | `INT1` | debug exception. This gate cannot be closed to programs |
 | a division by 0, with ordinary and with vector registers | division error, vector exception |
+| read 4 bytes at an odd address with the alignment check flag set | goes through: the kernel does not let the flag count |
 | read, write, execute: address 0, code of the kernel, a page of another program, both also through the direct map, the pages between code and constants and around the stack | page fault with that address |
 | write to the own code and constants, execute constants, data, stack, shared page | page fault with that address |
 | push until the stack is full | page fault below the stack |
