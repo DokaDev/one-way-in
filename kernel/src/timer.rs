@@ -13,7 +13,7 @@ use crate::exceptions::set_handler;
 use crate::machine::{self, out8};
 
 /// Vectors. The old controller gets 0x20 to 0x2f.
-const TIMER: u64 = 0x40;
+pub const TIMER: u64 = 0x40;
 const SPURIOUS: u64 = 0xff;
 const OLD: u8 = 0x20;
 
@@ -115,39 +115,12 @@ pub fn set(time: u64) {
     let [clock, timer] = STEPS.each_ref().map(|steps| steps.load(Relaxed));
     // A count of 0 would stop the timer.
     let count = (scale(steps, timer, clock) + 1).min(u64::from(u32::MAX));
-    // SAFETY: whoever sets it has given the vector a gate.
+    // SAFETY: the vector has a gate since `entries::start`.
     unsafe { write(INITIAL_COUNT, count) };
 }
 
-/// Whether the interrupt comes when it is set to 1 ms from now, and not before.
-pub fn comes() -> bool {
-    set_handler(TIMER, only_count);
-    let time = cpu::now() + from_us(1000);
-    set(time);
-    cpu::halt_until_interrupt();
-    COUNTED.load(Relaxed) == 1 && cpu::now() >= time
-}
-
-static COUNTED: AtomicU64 = AtomicU64::new(0);
-
-#[unsafe(naked)]
-extern "C" fn only_count() {
-    core::arch::naked_asm!(
-        "push rax", "push rcx", "push rdx", "push rsi", "push rdi",
-        "push r8", "push r9", "push r10", "push r11",
-        "cld",
-        "inc qword ptr [rip + {counted}]",
-        "call {end}",
-        "pop r11", "pop r10", "pop r9", "pop r8",
-        "pop rdi", "pop rsi", "pop rdx", "pop rcx", "pop rax",
-        "iretq",
-        counted = sym COUNTED,
-        end = sym end_of_interrupt,
-    )
-}
-
 /// Without it no other interrupt of the timer comes.
-extern "C" fn end_of_interrupt() {
+pub fn end_of_interrupt() {
     // SAFETY: called once in each interrupt of the timer.
     unsafe { write(END_OF_INTERRUPT, 0) };
 }

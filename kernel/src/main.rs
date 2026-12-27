@@ -5,12 +5,25 @@
 
 #[macro_use]
 mod machine;
+#[path = "../../programs/src/agreed.rs"]
+#[allow(dead_code)]
+mod agreed;
 mod boot_info;
+mod copy;
 mod cpu;
+mod entries;
 mod exceptions;
+mod image;
+mod memory;
+mod pages;
+mod requests;
 mod segments;
 mod stacks;
+mod switch;
 mod timer;
+mod tries;
+mod turns;
+mod vectors;
 
 use core::arch::naked_asm;
 use core::panic::PanicInfo;
@@ -35,6 +48,7 @@ extern "C" fn main(info: *const BootInfo) -> ! {
     println!("\nKERNEL_START");
     segments::start();
     exceptions::start();
+    stacks::check();
     // SAFETY: the loader passes the mapped, aligned address of BootInfo.
     let info = unsafe { BootInfo::check(info) };
     println!(
@@ -54,17 +68,29 @@ extern "C" fn main(info: *const BootInfo) -> ! {
         exceptions::expect(exceptions::DOUBLE_FAULT, stacks::Stack::Main.guard());
         stacks::fill(0);
     }
-    if !timer::start() {
+    memory::start(info);
+    let protections = cpu::protect();
+    println!(
+        "PROTECTIONS smep={} smap={} umip={}",
+        protections.smep, protections.smap, protections.umip
+    );
+    entries::start(protections.smap);
+    if !timer::start() || !vectors::start() {
         machine::exit(machine::FAILURE);
     }
-    let came = timer::comes();
+    let kernel = info.kernel_virt_base..info.kernel_virt_base + info.kernel_size;
+    let in_programs = image::addresses_in(kernel);
+    println!("PROGRAMS addresses_of_the_kernel={in_programs}");
+    assert!(in_programs == 0, "the programs know the kernel");
+    turns::begin();
+    let (made, as_expected) = tries::all();
     println!(
-        "KERNEL_END timer_came={came} interrupts_nobody_asked_for={}",
+        "KERNEL_END tries={made} as_expected={as_expected} interrupts_nobody_asked_for={}",
         timer::nobody_asked_count()
     );
     // A run that is made for an exception does not get here.
     let made_for_exception = cfg!(any(feature = "page-fault", feature = "main-overflow"));
-    machine::exit(if came && !made_for_exception {
+    machine::exit(if made == as_expected && !made_for_exception {
         machine::SUCCESS
     } else {
         machine::FAILURE

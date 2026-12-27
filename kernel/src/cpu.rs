@@ -1,19 +1,143 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-//! Halting, and the time stamp counter.
+//! Registers of the CPU, interrupts on and off, and data that needs them off.
 
 use core::arch::asm;
-use core::arch::x86_64::_rdtsc;
+use core::arch::x86_64::{__cpuid, __cpuid_count, _rdtsc};
+use core::cell::{RefCell, RefMut};
 
-/// Turns them on with the next instruction, halts until one has been handled, and turns them off again.
-/// `sti` holds interrupts back for one instruction. So one that has been waiting ends the halt, and
-/// none can come between the two.
-pub fn halt_until_interrupt() {
-    // SAFETY: the callers have interrupts off, and all handlers are in place.
-    unsafe { asm!("sti", "hlt", "cli", options(nostack)) };
+const INTERRUPTS: u64 = 1 << 9;
+
+fn interrupts_are_on() -> bool {
+    let flags: u64;
+    // SAFETY: only reads the flags. No `nomem`: what needs interrupts off stays behind this.
+    unsafe { asm!("pushfq", "pop {}", out(reg) flags, options(preserves_flags)) };
+    flags & INTERRUPTS != 0
+}
+
+/// Turns interrupts off for as long as the result lives, then on again if they were on.
+#[must_use = "interrupts go on again when this is dropped"]
+pub struct InterruptsOff {
+    were_on: bool,
+}
+
+impl InterruptsOff {
+    pub fn new() -> Self {
+        let were_on = interrupts_are_on();
+        // SAFETY: with interrupts off nothing happens that could not happen with them on.
+        unsafe { asm!("cli", options(nostack, preserves_flags)) };
+        InterruptsOff { were_on }
+    }
+}
+
+impl Drop for InterruptsOff {
+    fn drop(&mut self) {
+        if self.were_on {
+            // SAFETY: they were on before, and all handlers are in place since then.
+            unsafe { asm!("sti", options(nostack, preserves_flags)) };
+        }
+    }
+}
+
+/// Data that the interrupt of the timer uses too. There is one CPU, so with interrupts off nobody else
+/// gets at it.
+pub struct Shared<T>(RefCell<T>);
+
+// SAFETY: `borrow` checks that interrupts are off, and there is one CPU. A borrow that is kept
+// too long is found by the RefCell.
+unsafe impl<T: Send> Sync for Shared<T> {}
+
+impl<T> Shared<T> {
+    pub const fn new(value: T) -> Self {
+        Shared(RefCell::new(value))
+    }
+
+    #[track_caller]
+    pub fn borrow(&self) -> RefMut<'_, T> {
+        assert!(!interrupts_are_on(), "shared data with interrupts on");
+        self.0.borrow_mut()
+    }
 }
 
 /// The time, in steps of the time stamp counter.
 pub fn now() -> u64 {
     // SAFETY: every x86_64 CPU has the counter, and CR4.TSD does not bind the kernel.
     unsafe { _rdtsc() }
+}
+
+/// Physical address of the highest page table, with the bits below 12.
+pub fn page_tables() -> u64 {
+    let cr3: u64;
+    // SAFETY: reading cr3 changes nothing.
+    unsafe { asm!("mov {}, cr3", out(reg) cr3, options(nomem, nostack, preserves_flags)) };
+    cr3
+}
+
+/// Removes all translations too: there are no global pages.
+///
+/// # Safety
+/// The tables map the upper half as the ones in use do.
+pub unsafe fn set_page_tables(cr3: u64) {
+    // SAFETY: the caller answers for the tables.
+    unsafe { asm!("mov cr3, {}", in(reg) cr3, options(nostack, preserves_flags)) };
+}
+
+/// Which of the protections against programs, and against mistakes of the kernel with them, are on.
+#[derive(Clone, Copy)]
+pub struct Protections {
+    /// The kernel cannot execute what belongs to a program.
+    pub smep: bool,
+    /// The kernel cannot use what belongs to a program, unless it sets the alignment check flag.
+    pub smap: bool,
+    /// Programs cannot ask where the tables of the CPU are.
+    pub umip: bool,
+}
+
+/// Turns on those that the CPU has.
+pub fn protect() -> Protections {
+    const UMIP: u64 = 1 << 11;
+    const SMEP: u64 = 1 << 20;
+    const SMAP: u64 = 1 << 21;
+    /// In `CR0`: the alignment check flag of a program counts. The loader does not say what it is.
+    const ALIGNMENT_MASK: u64 = 1 << 18;
+
+    let features = if __cpuid(0).eax >= 7 {
+        __cpuid_count(7, 0)
+    } else {
+        // Without the leaf the CPU has none of them.
+        return Protections {
+            smep: false,
+            smap: false,
+            umip: false,
+        };
+    };
+    let protections = Protections {
+        smep: features.ebx & 1 << 7 != 0,
+        smap: features.ebx & 1 << 20 != 0,
+        umip: features.ecx & 1 << 2 != 0,
+    };
+    let mut on = 0;
+    for (has, bit) in [
+        (protections.smep, SMEP),
+        (protections.smap, SMAP),
+        (protections.umip, UMIP),
+    ] {
+        on |= if has { bit } else { 0 };
+    }
+    // SAFETY: the CPU has what is turned on, and no page is open to programs yet, so nothing that the
+    // kernel does now is stopped by it.
+    unsafe {
+        asm!(
+            "mov {word}, cr4",
+            "or {word}, {on}",
+            "mov cr4, {word}",
+            "mov {word}, cr0",
+            "and {word}, {mask}",
+            "mov cr0, {word}",
+            word = out(reg) _,
+            on = in(reg) on,
+            mask = in(reg) !ALIGNMENT_MASK,
+            options(nostack),
+        );
+    }
+    protections
 }

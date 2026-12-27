@@ -1,14 +1,17 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-//! The interrupt table, and the report every exception ends in.
+//! The interrupt table, and what an exception leads to: the end of the program that caused it, or the
+//! end of the machine if it was the kernel.
 
 use core::arch::{asm, global_asm};
 #[cfg(any(feature = "page-fault", feature = "main-overflow"))]
 use core::ops::Range;
 use core::sync::atomic::{AtomicU64, Ordering::Relaxed};
 
+use crate::entries::clear_alignment_check;
 use crate::machine;
 use crate::segments::{self, Table};
 use crate::stacks::Stack;
+use crate::turns::{self, End, Exception};
 
 /// Of the exceptions.
 const COUNT: usize = 32;
@@ -27,7 +30,7 @@ static EXPECTED: [AtomicU64; 3] = [
     AtomicU64::new(0),
 ];
 
-const NAMES: [&str; COUNT] = [
+pub const NAMES: [&str; COUNT] = [
     "DE", "DB", "NMI", "BP", "OF", "BR", "UD", "NM", "DF", "9", "TS", "NP", "SS", "GP", "PF", "15",
     "MF", "AC", "MC", "XM", "VE", "CP", "22", "23", "24", "25", "26", "27", "HV", "VC", "SX", "31",
 ];
@@ -71,6 +74,9 @@ exception_entries:
     .endr
     .balign 16
 2:
+    "#,
+    clear_alignment_check!(),
+    r#"
     push rax
     push rcx
     push rdx
@@ -110,7 +116,7 @@ pub fn start() {
             0
         };
         let entry = &raw const exception_entries as u64 + vector * 16;
-        set_gate(vector, entry, stack);
+        set_gate(vector, entry, stack, 0);
     }
     let table = Table::new(&GATES);
     // SAFETY: the table is static and all gates lead to the entries above.
@@ -119,18 +125,25 @@ pub fn start() {
     }
 }
 
-/// `handler` runs on the stack of what it interrupts, with interrupts off, and ends with `iretq`.
+/// `handler` runs with interrupts off, and ends with `iretq`. It is on the stack of what it interrupts,
+/// or on that of the program in the kernel if it comes from there.
 pub fn set_handler(vector: u64, handler: extern "C" fn()) {
-    set_gate(vector, handler as usize as u64, 0);
+    set_gate(vector, handler as usize as u64, 0, 0);
 }
 
-/// `stack` is a number of a stack in the task state segment, or 0 to stay on the current one.
-fn set_gate(vector: u64, entry: u64, stack: u8) {
+/// The same, and programs can go through it with `INT n`.
+pub fn set_gate_for_programs(vector: u64, handler: extern "C" fn()) {
+    set_gate(vector, handler as usize as u64, 0, 3);
+}
+
+/// `stack` is a number of a stack in the task state segment, or 0 for what is said above. `INT n` from
+/// a program needs `level` 3.
+fn set_gate(vector: u64, entry: u64, stack: u8, level: u64) {
     // An interrupt gate, present: interrupts stay off in the handler.
     let low = entry & 0xffff
         | u64::from(segments::CODE) << 16
         | u64::from(stack) << 32
-        | 0x8e << 40
+        | (0x8e | level << 5) << 40
         | (entry >> 16 & 0xffff) << 48;
     let gate = vector as usize * 2;
     GATES[gate].store(low, Relaxed);
@@ -145,8 +158,17 @@ pub fn expect(vector: u64, addresses: Range<u64>) {
     EXPECTED[0].store(vector, Relaxed);
 }
 
-/// Called by the entries. Ends the machine.
+/// Called by the entries.
 extern "C" fn exception(frame: &Frame, cr2: u64) -> ! {
+    // The other bits of a selector in the frame say which segment it was.
+    if frame.cs & 3 == 3 {
+        turns::end(End::Stopped(Exception {
+            vector: frame.vector,
+            error_code: frame.error_code,
+            address: cr2,
+            rip: frame.rip,
+        }));
+    }
     println!(
         "\nEXCEPTION vector={} name={} error={:#x} cr2={cr2:#x} rip={:#x} rsp={:#x}",
         frame.vector, NAMES[frame.vector as usize], frame.error_code, frame.rip, frame.rsp,
@@ -159,10 +181,7 @@ extern "C" fn exception(frame: &Frame, cr2: u64) -> ! {
         print!(" {name}={value:#x}");
     }
     println!();
-    if let Some(stack) = Stack::ALL
-        .into_iter()
-        .find(|stack| stack.guard().contains(&cr2))
-    {
+    if let Some(stack) = Stack::all().find(|stack| stack.guard().contains(&cr2)) {
         println!("STACK_OVERFLOW stack={stack}");
     }
     let [vector, first, last] = EXPECTED.each_ref().map(|word| word.load(Relaxed));
