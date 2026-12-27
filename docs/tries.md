@@ -29,7 +29,7 @@ That the kernel does not work with the flags of the program is only seen from th
 | page tables, then the direct map | same | same | refused, nothing changed |
 
 - The program looks for changed bytes in its buffer area, the shared page and the lowest page of its stack.
-- `STAC` and `CLAC` are around one instruction, `REP MOVSB`. It is also the only one of the kernel that may cause a page fault. With the other two ways it never does.
+- `STAC` and `CLAC` are around one instruction, `REP MOVSB`. It is also the only one of the kernel that may cause a page fault. If the page tables were looked at before, it should not cause one; whether it ever did was not counted.
 - Three programs with buffers of 64 KiB cut each other off, also in the middle of a copy: every program gets its own bytes back.
 - A program that is refused a read may have changed the buffer that the kernel keeps for it, with bounds only. No other program sees that.
 
