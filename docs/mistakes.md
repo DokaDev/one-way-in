@@ -34,7 +34,7 @@ No effect, and no test failed:
 
 ## Kernel
 
-`tools/kernel_mistakes.py`, or with numbers or a part of a name to run only some; `tools/kernel_mistakes.py list` prints all. Each mistake gets a boot of its own with all tries, 675 in the first run and 688 now, and a second boot if only the limit in time or the program beside the tries notices it. With KVM 91 of the 205 boots that noticed something ended before the last try. The mistake with the stack of the double fault is booted with an overflow of the main stack instead. All 213 were booted with KVM and without, with the present tries.
+`tools/kernel_mistakes.py`, or with numbers or a part of a name to run only some; `tools/kernel_mistakes.py list` prints all. Each mistake gets a boot of its own with all tries, 675 in the first run and 688 now (690 without KVM), and a second boot if only the limit in time or the program beside the tries notices it. With KVM 91 of the 205 boots that noticed something ended before the last try. The mistake with the stack of the double fault is booted with an overflow of the main stack instead. All 213 were booted with KVM and without, with the present tries.
 
 | Part | Mistakes | Noticed | No effect | No try for it | Noticed without KVM | Most often noticed first by, with KVM |
 |---|---|---|---|---|---|---|
@@ -94,7 +94,7 @@ Could show, but no try looks there. This too is from reading:
 | machine check without a stack of its own | A machine check |
 | an `NMI` ends the program that it comes in | An `NMI` outside of the walk. It would end the machine |
 
-- Two are noticed by the limit in time alone, 45 s with KVM: the timer that is not set again, where nothing says what is wrong, and the user bit for code of the kernel. There the entry of the page fault lies in the same page as the code that got the bit, and so does what prints a report. The kernel may not execute either of them any more, and the same report begins again and again without coming to its end. With an earlier kernel, where other code lay in that page, one report came to its end after 0.1 s.
+- Two are noticed by the limit in time alone, 45 s with KVM: the timer that is not set again, where nothing says what is wrong, and the user bit for code of the kernel. There the entry of the page fault lies in the same page as the code that got the bit, and so does what prints the name of a stack. The kernel may not execute either of them any more. The report of the double fault comes as far as the name of the stack and begins again, without end. In an earlier kernel what prints the name lay in another page, and the report came to its end after 0.1 s.
 - 12 are noticed only because the program that works beside each try ends in another way than it should, 15 without KVM. Each was booted twice for that, and noticed both times. With KVM both boots ended in the same way, after the same try. For two of them, the gates that are closed to programs, the code of the exception names the gate.
 - Two are noticed by the check of an index in a list that is full, which was not made for them: the status of the debug exception not taken back, and any length allowed.
 - With the table of allowed ports inside the task state segment a program ended the whole machine, through the port that is there for the end of the tries.
@@ -115,17 +115,18 @@ Could show, but no try looks there. This too is from reading:
 | bytes from a program | 9 | 9 | 0 | 0 |
 | all | 84 | 62 | 9 | 13 |
 
-- 61 of the 71 are noticed by one kind of check only. The checks in the boot need no known time: the same work timed in two ways, bits in the answers of the requests, how often something was done, registers that the entry leaves behind, whether the code has the instructions of its name, known times in, known median out.
+- 61 of the 71 are noticed by one kind of check only. None of the checks in the boot needs to know how long a request takes. Among them: the same work timed in two ways, bits in the answers of the requests, how often something was done, registers that the entry leaves behind, whether the code has the instructions of its name, known times in, known median out.
 - `tools/join.py` notices 9 because a row has another name or is missing, next to a boot without a mistake.
-- Three are noticed only because the two ways do not agree, so they rest on time: something leaves the virtual machine before each try, and two about where a time from one program to another begins and ends. Each was booted twice, with the same result.
+- Three are noticed only because the two ways do not agree: something leaves the virtual machine before each try, and two about where a time from one program to another begins and ends. Each was booted twice, with the same result.
 - That the slowest of three passes is taken instead of the fastest was noticed only by chance, in 2 of 8 runs. Then a check was added that does not rest on time. With it the mistake was noticed in both runs; the other 83 were not run again with it.
 
 Not noticed, and a number in the table would be wrong or could be:
 
 | Mistake | What changes |
 |---|---|
-| no fence before reading the clock, behind it, or none of the two | Only the empty try gets shorter on this CPU. 200 multiplications that wait for each other take the same |
-| the compiler knows how often the work is done | Only the empty try gets shorter |
+| no fence before reading the clock, behind it, or none of the two | Every single try gets shorter on this CPU, not only the empty one. 200 multiplications that wait for each other take 113 to 125 ns with the empty try taken away, instead of 131 to 134. In one go they take 119 to 123 ns with the fences and without |
+| the compiler knows how often the work is done | The empty try gets shorter, and the loop of the comparison a little. The requests do not |
+| the longest of three goes instead of the shortest | The times in one go get about 12 % longer, too little for the check that compares the two ways. The medians stay |
 | every try longer than the median counts as "outside" | The column says how many tries something came into from outside. No check knows how many there should be |
 | the loop of the comparison is empty | The first row, the one without a request, gets shorter |
 | the difference for a part the other way round | The sign. Some parts really make no entry longer |
@@ -138,7 +139,6 @@ Not noticed, and nothing in the logs is different:
 |---|---|
 | the answers of the requests are not looked at in a try | Shows only if an answer is wrong too |
 | no tries to warm up | A few slow ones among so many move neither the median nor the 99 % |
-| the longest of three goes instead of the shortest | The three are not further apart than two boots |
-| the answers in the shared page are not read | The same |
+| the answers in the shared page are not read | The rows are not further apart than two boots |
 
 For the ten boots of [measurements.md](measurements.md) all 1470 lines that the kernel makes from rows were calculated again from the rows, outside the kernel: differences, sums, from how many requests on the page is worth it. All are right. So the last three mistakes of the first table are not in these numbers.
