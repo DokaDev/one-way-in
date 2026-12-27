@@ -16,7 +16,8 @@ What can notice: a try that comes out differently from what is expected, by its 
 ("panic"), the program that works beside each try ("work_beside"), the report of an exception that
 nobody expected ("exception"), the CPU starting again ("reset"), and the limit in time ("limit").
 The limit and the work beside a try can also notice a machine that has too much to do. If nothing else
-notices a mistake, it is booted a second time, and counts only if that is so again.
+notices a mistake, it is booted a second time, and counts only if that is so again. The line then has
+the result of the second boot, and behind it that of the first one.
 Mistakes that change nothing that could be seen have the reason with them, and so have those that
 could be seen, but not in any try ("hole").
 Fails if another one is not noticed, or if one of these is.
@@ -490,6 +491,13 @@ def fit(root, mistakes):
     return sources
 
 
+def in_words(noticed, end):
+    if not noticed:
+        return "NOT NOTICED"
+    kind = min(noticed, key=noticed.get)
+    return f"{noticed[kind]:.1f} s {kind} | {', '.join(noticed)} | {end}"
+
+
 def main(mistakes=MISTAKES, boot=boot, by_time=BY_TIME):
     words = sys.argv[1:]
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -529,24 +537,28 @@ def main(mistakes=MISTAKES, boot=boot, by_time=BY_TIME):
         one_boot.put(None)
 
         def one(changed, run=""):
-            folder = free.get()
+            """What came out of each boot. The last one counts."""
+            folder, boots = free.get(), []
             try:
                 write(folder, sources | changed)
                 build(folder, run)
                 for _ in range(2):
                     turn = one_boot.get()
                     try:
-                        noticed, end = boot(folder, accel, run)
+                        boots.append(boot(folder, accel, run))
                     finally:
                         one_boot.put(turn)
+                    noticed, _ = boots[-1]
                     if not noticed or noticed.keys() - by_time:
                         break
-                return noticed, end
+                return boots
             finally:
                 free.put(folder)
 
         for run in dict.fromkeys(mistake.run for _, mistake in chosen):
-            noticed, _ = one({}, run)
+            *before, (noticed, _) = one({}, run)
+            for first in before:
+                print(f"without a mistake: first boot: {in_words(*first)}", flush=True)
             if noticed:
                 sys.exit(f"without a mistake: {noticed}")
 
@@ -554,15 +566,13 @@ def main(mistakes=MISTAKES, boot=boot, by_time=BY_TIME):
                    for number, mistake in chosen}
         for number, mistake in chosen:
             try:
-                noticed, end = results[number].result()
+                *before, (noticed, end) = results[number].result()
             except BaseException:
                 # The boot that is on comes to its end, the others are left out.
                 pool.shutdown(cancel_futures=True)
                 raise
-            says = "NOT NOTICED"
+            says = in_words(noticed, end)
             if noticed:
-                kind = min(noticed, key=noticed.get)
-                says = f"{noticed[kind]:.1f} s {kind} | {', '.join(noticed)} | {end}"
                 by_kind.update(noticed.keys())
                 if len(noticed) == 1:
                     alone.update(noticed.keys())
@@ -575,6 +585,8 @@ def main(mistakes=MISTAKES, boot=boot, by_time=BY_TIME):
                 says = f"{what}: {reason}"
             else:
                 count["noticed" if noticed else "NOT NOTICED"] += 1
+            for first in before:
+                says += f" | first boot: {in_words(*first)}"
             print(f"{number:3} {mistake.file}: {mistake.name}: {says}", flush=True)
     print(f"{len(chosen)} put in, {accel}, {(time.monotonic() - began) / 60:.0f} minutes, "
           f"{sum(WAITED) / 60:.0f} of them waiting for the lock: "
