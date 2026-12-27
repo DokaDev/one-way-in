@@ -34,27 +34,27 @@ No effect, and no test failed:
 
 ## Kernel
 
-`tools/kernel_mistakes.py`, or with numbers or a part of a name to run only some; `tools/kernel_mistakes.py list` prints all. Each mistake gets a boot of its own with all tries, 675 in the first run and 688 now, and a second boot if only the limit in time or the program beside the tries notices it. 90 of the 205 boots that noticed something ended before the last try. The mistake with the stack of the double fault is booted with an overflow of the main stack instead. All with KVM. Without KVM not done yet.
+`tools/kernel_mistakes.py`, or with numbers or a part of a name to run only some; `tools/kernel_mistakes.py list` prints all. Each mistake gets a boot of its own with all tries, 675 in the first run and 688 now, and a second boot if only the limit in time or the program beside the tries notices it. With KVM 91 of the 205 boots that noticed something ended before the last try. The mistake with the stack of the double fault is booted with an overflow of the main stack instead. All 213 were booted with KVM and without, with the present tries.
 
-| Part | Mistakes | Noticed | No effect | No try for it | Most often noticed first by |
-|---|---|---|---|---|---|
-| registers and arguments of a request | 16 | 16 | 0 | 0 | registers |
-| interrupts and flags at the entries | 19 | 18 | 1 | 0 | `NMI` at every place |
-| base of `gs` | 15 | 15 | 0 | 0 | `NMI` at every place |
-| way back that fails | 4 | 3 | 0 | 1 | an exception in the kernel |
-| the two exceptions as ways in | 8 | 7 | 1 | 0 | forbidden acts |
-| what changes with the running program | 13 | 13 | 0 | 0 | registers |
-| registers over the switch | 7 | 7 | 0 | 0 | several |
-| entry of the timer | 12 | 12 | 0 | 0 | registers |
-| a new program | 14 | 14 | 0 | 0 | a new program that looks for what is left |
-| pages, protections of the CPU | 15 | 13 | 2 | 0 | forbidden acts |
-| gates and segments | 45 | 44 | 1 | 0 | `INT` with every number |
-| exceptions and their stacks | 24 | 22 | 0 | 2 | `NMI` at every place |
-| addresses, lengths, the copy | 19 | 19 | 0 | 0 | buffers |
-| the timer | 2 | 2 | 0 | 0 | the end of a turn, the limit |
-| all | 213 | 205 | 5 | 3 | |
+| Part | Mistakes | Noticed | No effect | No try for it | Noticed without KVM | Most often noticed first by, with KVM |
+|---|---|---|---|---|---|---|
+| registers and arguments of a request | 16 | 16 | 0 | 0 | 16 | registers |
+| interrupts and flags at the entries | 19 | 18 | 1 | 0 | 17 | `NMI` at every place |
+| base of `gs` | 15 | 15 | 0 | 0 | 14 | `NMI` at every place |
+| way back that fails | 4 | 3 | 0 | 1 | 0 | an exception in the kernel |
+| the two exceptions as ways in | 8 | 7 | 1 | 0 | 7 | forbidden acts |
+| what changes with the running program | 13 | 13 | 0 | 0 | 13 | registers |
+| registers over the switch | 7 | 7 | 0 | 0 | 7 | several |
+| entry of the timer | 12 | 12 | 0 | 0 | 12 | registers |
+| a new program | 14 | 14 | 0 | 0 | 14 | a new program that looks for what is left |
+| pages, protections of the CPU | 15 | 13 | 2 | 0 | 12 | forbidden acts |
+| gates and segments | 45 | 44 | 1 | 0 | 43 | `INT` with every number |
+| exceptions and their stacks | 24 | 22 | 0 | 2 | 22 | `NMI` at every place |
+| addresses, lengths, the copy | 19 | 19 | 0 | 0 | 19 | buffers |
+| the timer | 2 | 2 | 0 | 0 | 2 | the end of a turn, the limit |
+| all | 213 | 205 | 5 | 3 | 198 | |
 
-In the first run 199 were noticed. The other six were gaps in the tries, which are closed now:
+In the first run, with KVM, 199 were noticed. The other six were gaps in the tries, which are closed now:
 
 | Mistake | Why no try noticed it |
 |---|---|
@@ -75,6 +75,17 @@ No effect. The boots show only that nothing noticed these five. The reasons come
 | user bit for the half of the kernel, in the highest table only | The tables below do not have it, and the CPU wants it at every level |
 | task state segment open to programs | In 64-bit mode nothing that a program may execute uses it |
 
+Noticed with KVM only. What is noticed without KVM is noticed with it too. For these seven a run without KVM in which everything comes out right says nothing:
+
+| Mistake | Without KVM |
+|---|---|
+| direction flag left out of the mask of `SYSCALL` | `SYSCALL` always clears it |
+| alignment check counts for programs | An access at an odd address is not checked |
+| `SYSRET` without the level in the selectors | `SYSRET` puts the level in by itself |
+| way back that fails: no `SWAPGS`; way back not written down, for the interrupt, `SYSCALL` with `IRETQ` and the call gate | The exception comes in the program, not at the instruction of the kernel |
+
+More on these in [cpu-rules.md](cpu-rules.md).
+
 Could show, but no try looks there. This too is from reading:
 
 | Mistake | What it would take |
@@ -83,9 +94,8 @@ Could show, but no try looks there. This too is from reading:
 | machine check without a stack of its own | A machine check |
 | an `NMI` ends the program that it comes in | An `NMI` outside of the walk. It would end the machine |
 
-- 199 of the 205 were noticed with the tries of `8c61420`, the other six only after the tries had changed. Not all 213 were booted again with the last state of the tries. 25 were, the six above among them: 23 noticed, 2 without effect, as expected.
-- The timer that is not set again is noticed by the limit of 45 s alone, in all four boots that are in the logs. Nothing says what is wrong.
-- 11 are noticed only because the program that works beside each try ends in another way than it should. Each was booted twice for that, once more with the present tries. Both boots ended in the same way, after the same try. For two of them, the gates that are closed to programs, the code of the exception names the gate.
+- Two are noticed by the limit in time alone, 45 s with KVM: the timer that is not set again, where nothing says what is wrong, and the user bit for code of the kernel. There the entry of the page fault lies in the same page as the code that got the bit, and so does what prints a report. The kernel may not execute either of them any more, and the same report begins again and again without coming to its end. With an earlier kernel, where other code lay in that page, one report came to its end after 0.1 s.
+- 12 are noticed only because the program that works beside each try ends in another way than it should, 15 without KVM. Each was booted twice for that, and noticed both times. With KVM both boots ended in the same way, after the same try. For two of them, the gates that are closed to programs, the code of the exception names the gate.
 - Two are noticed by the check of an index in a list that is full, which was not made for them: the status of the debug exception not taken back, and any length allowed.
 - With the table of allowed ports inside the task state segment a program ended the whole machine, through the port that is there for the end of the tries.
 - `r9` and `r11` show only because of what this compiler leaves in them. Another one may leave 0.
