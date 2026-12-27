@@ -466,9 +466,11 @@ impl Rows {
                 self.fail(name, format_args!("a try is missing"));
                 return None;
             };
-            let without_empty = times.mean.saturating_sub(empty.mean);
             let two_ways = [
-                ("without_empty", Ns::of(without_empty, at_once * 1000)),
+                (
+                    "without_empty",
+                    Ns::of(times.without(&empty), at_once * 1000),
+                ),
                 ("in_one_go", Ns::of(total, at_once * tries)),
             ];
             if attempt == ATTEMPTS || self.is_same(at_once, two_ways) {
@@ -510,6 +512,10 @@ impl Rows {
             TIMES[(number * 7 % COUNT) as usize].store(number, Relaxed);
         }
         let times = Times::take(COUNT as usize).expect("all numbers");
+        let empty = Times {
+            mean: 100_000,
+            ..times
+        };
         for (what, found, expected) in [
             ("smallest", times.smallest, 0),
             ("1 %", times.p1, 10),
@@ -518,6 +524,8 @@ impl Rows {
             ("largest", times.largest, 999),
             // From 10 to 990.
             ("mean", times.mean, 500_000),
+            // An empty try takes about as long as two ways may be apart, so they do not show it for sure.
+            ("mean without empty", times.without(&empty), 400_000),
         ] {
             self.check(format_args!("statistics"), what, found, expected);
         }
@@ -613,6 +621,11 @@ impl Times {
             p99: sorted[tries * 99 / 100],
             largest: sorted[tries - 1],
         })
+    }
+
+    /// The mean without that of an empty try, in thousandths of a step.
+    fn without(&self, empty: &Times) -> u64 {
+        self.mean.saturating_sub(empty.mean)
     }
 }
 
