@@ -26,6 +26,8 @@ Through the call gate the flag comes along into the kernel. The first exception 
 
 ## Forbidden
 
+83 acts, 49 with an instruction and 34 with an address, each once with `SWAPGS` and once without it.
+
 | Tried | Came out |
 |---|---|
 | 27 privileged instructions: `HLT`, `CLI`, `STI`, ports, control and debug registers, model specific registers, tables of the CPU, `INVLPG`, `INVD`, `WBINVD`, `XSETBV`, `SWAPGS`, `SYSRET`, `RDPMC` | general protection fault |
