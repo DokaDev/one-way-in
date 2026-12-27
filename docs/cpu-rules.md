@@ -452,6 +452,8 @@ With nested page tables. What is not set in [svm.c L1133-L1304](https://github.c
 | `RDPMC` where it is allowed | value | `#UD`, not implemented: [misc_helper.c L78-L89](https://github.com/qemu/qemu/blob/98f88efe8f07067667b8d9b1a5ce9551d34036c1/target/i386/tcg/misc_helper.c#L78-L89) |
 | `INVD`, `WBINVD` at CPL 3 | `#GP(0)` | do nothing, no check of the level: [decode-new.c.inc L1301-L1302](https://github.com/qemu/qemu/blob/98f88efe8f07067667b8d9b1a5ce9551d34036c1/target/i386/tcg/decode-new.c.inc#L1301-L1302) |
 | exceptions of the vector registers, turned on in MXCSR | `#XM` | none. The number 19 is not in its list: [cpu.h L1356-L1373](https://github.com/qemu/qemu/blob/98f88efe8f07067667b8d9b1a5ce9551d34036c1/target/i386/cpu.h#L1356-L1373) |
+| direction flag at `SYSCALL` | cleared only if the mask says so | always cleared. It is kept apart from the other flags, and what is loaded does not have it: [seg_helper.c L47-L48](https://github.com/qemu/qemu/blob/98f88efe8f07067667b8d9b1a5ce9551d34036c1/target/i386/tcg/system/seg_helper.c#L47-L48), [misc_helper.c L31-L38](https://github.com/qemu/qemu/blob/98f88efe8f07067667b8d9b1a5ce9551d34036c1/target/i386/tcg/misc_helper.c#L31-L38) |
+| alignment check flag, access of a program at an odd address | `#AC` | nothing. In [translate.c](https://github.com/qemu/qemu/blob/98f88efe8f07067667b8d9b1a5ce9551d34036c1/target/i386/tcg/translate.c) only `CLAC` and `STAC` use the flag, no access looks at it |
 | times | | mean nothing |
 
 ## Open
