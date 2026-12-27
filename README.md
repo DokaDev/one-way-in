@@ -3,7 +3,7 @@
 Research notes: programs that run outside the kernel, and the ways they get into it, x86_64.
 All ways lead into the same kernel, with the same requests.
 
-2026-12-27: started. One program runs outside the kernel, asks for something by a software interrupt, and ends.
+2026-12-27: started. Programs run outside the kernel and get into it on all ways but the shared page. What came out so far: [tries.md](docs/tries.md).
 
 ## Questions
 

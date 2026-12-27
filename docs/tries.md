@@ -1,0 +1,37 @@
+# Tries
+
+What the kernel tries at every start, and what came out. Each try prints one line that begins with `TRY`. The part before the bar is the same with KVM and without it.
+
+Beside every program that is tried another one calculates with requests of its own, on the same way. Its result has to be right each time.
+
+## On every way in, with `SWAPGS` and without it
+
+| Tried | Came out |
+|---|---|
+| known values in all registers, the 256-bit registers, their control registers, the segment registers. Three such programs take turns for 20 ms, and are cut off about 20 times, also inside the kernel | every program finds its own values, and nothing of the kernel or of another program |
+| flags set before the call: trap, direction, I/O level, nested task, alignment check, identification, and all at once | the program gets them back, but for the I/O level, which it cannot change, and the trap flag, which the kernel takes away after the exception |
+| stack pointer 0, 8, not aligned, not canonical, or in a page of the kernel | the request is carried out, the stack pointer is the same afterwards, and the page of the kernel is unchanged |
+
+That the kernel does not work with the flags of the program is only seen from the outside here: nothing goes wrong.
+
+## Where the debug exception comes if the program has set the trap flag
+
+| Way back | The exception comes |
+|---|---|
+| `SYSRET` | before the first instruction of the program |
+| far `RET`, after a `POPFQ` that sets the flag | before the first instruction of the program |
+| `IRETQ` | after the first instruction of the program |
+
+Through the call gate the flag comes along into the kernel. The first exception is in front of the first instruction of the kernel, with the code segment of the kernel. The handler goes on at a second entry, which remembers the flag for the way back.
+
+## Forbidden
+
+| Tried | Came out |
+|---|---|
+| `SYSENTER` | invalid opcode, with KVM and without it |
+
+## Found on the way
+
+- Loading 0 into `gs` in the kernel set the base of the kernel to 0. The next entry with `SWAPGS` had no stack and ended in a double fault. Now the segment registers of a program are loaded between two `SWAPGS`.
+- Setting the segment registers to 0 at a switch changed them for a program that was only cut off. They are kept for each program now.
+- `UD2` as a request is far slower than the other ways with KVM, by a factor of about 50 to 100, and not without KVM. It fits what [cpu-rules.md](cpu-rules.md#in-a-virtual-machine-kvm-on-amd) says: KVM takes every invalid opcode itself. The page fault does not show this.
