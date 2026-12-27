@@ -62,7 +62,8 @@ impl Request {
     }
 }
 
-/// Why a request was refused. Nothing has been copied then.
+/// Why a request was refused. Nothing has been copied then, unless the kernel finds a missing page only
+/// while it copies: then the bytes before that page may have been.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u64)]
 pub enum Error {
