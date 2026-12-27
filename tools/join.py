@@ -6,13 +6,14 @@
     tools/join.py build/1.log build/2.log build/3.log
 
 First what all times rest on: the steps of the counter, and how many ns it says for 50 ms of another clock.
-For each row the range of its medians, 99 % values and so on over all boots, then the ranges of the lines that the
+For each row the middle of its medians over all boots, the range of its medians, 99 % values and so on, then the ranges of the lines that the
 kernel makes from rows. The passes of a row count as runs of the same row. AGAIN is how often a row was measured
 again because its time was not the same in two ways, FAILED how often something was wrong with it.
 Exit status 1 if a boot did not end with failed=0, if a row is not in all boots, or if a row leaves the virtual
 machine in one boot and not in another one. The table is printed all the same, and the reasons below it.
 """
 import re
+import statistics
 import sys
 
 # Lines made from rows, with the title of their table.
@@ -114,7 +115,7 @@ def main(logs):
         exits = {run["exit"] for run in runs}
         outside = [run["outside"] for run in runs if run["outside"] != "-"]
         table.append(
-            [name, str(len(runs))]
+            [name, str(len(runs)), f"{statistics.median(float(run['median']) for run in runs):.2f}"]
             + [span([run[column] for run in runs]) for column in COLUMNS]
             + ["/".join(sorted(exits)), span(outside) if outside else "-"]
             + [str(again.get(name, 0)), str(failed.get(re.sub(r" at_once=\d+$", "", name), 0))]
@@ -123,7 +124,7 @@ def main(logs):
         # Work of about 1 us is on both sides of the border to "unclear".
         if {"yes", "no"} <= exits:
             wrong.append(f"leaves the virtual machine only sometimes: {name}")
-    print_table(["Row", "Runs", *COLUMNS, "Exit", "Outside", "AGAIN", "FAILED"], table)
+    print_table(["Row", "Runs", "middle", *COLUMNS, "Exit", "Outside", "AGAIN", "FAILED"], table)
     for kind, entries in made.items():
         keys = list(dict.fromkeys(key for entry in entries.values() for key in entry))
         table = []

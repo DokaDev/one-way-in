@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
-.PHONY: check test boot measure clean
+.PHONY: check test boot measure measurements clean
 
 # Runs that end in the report of an exception, each a feature of the kernel.
 RUNS = page-fault main-overflow
@@ -29,6 +29,14 @@ boot:
 # Times instead of tries. The machine should have nothing else to do.
 measure:
 	tools/boot.sh kvm 256 measure
+
+# Ten boots of that and one table over all of them, as in docs/measurements.md.
+measurements:
+	mkdir -p build
+	for boot in 01 02 03 04 05 06 07 08 09 10; do \
+	    tools/boot.sh kvm 256 measure > build/measure-$$boot.log || exit 1; \
+	done
+	tools/join.py build/measure-??.log
 
 clean:
 	rm -rf build
