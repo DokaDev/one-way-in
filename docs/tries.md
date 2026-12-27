@@ -1,6 +1,6 @@
 # Tries
 
-What the kernel tries at every start, and what came out. Each try prints one line that begins with `TRY`. The part before the bar is the same with KVM and without it, but for three acts named below.
+What the kernel tries at every start, and what came out. Each try prints one line that begins with `TRY`. The part before the bar is the same with KVM and without it, but for what is named below.
 
 Beside every program that is tried another one calculates with requests of its own, on the same way. Its result has to be right each time.
 
@@ -33,6 +33,44 @@ That the kernel does not work with the flags of the program is only seen from th
 - Three programs with buffers of 64 KiB cut each other off, also in the middle of a copy: every program gets its own bytes back.
 - A program that is refused a read may have changed the buffer that the kernel keeps for it, with bounds only. No other program sees that.
 
+## What changes between the check and the use
+
+| Tried | Came out |
+|---|---|
+| the length of a buffer lies in the shared page, 16 bytes are checked, then another program writes 4096 there. The kernel reads the length once | 16 bytes copied |
+| the same, and the kernel reads the length again for the copy | **4096 bytes copied** |
+| the second page of a buffer is taken away after the check. The kernel uses the addresses of the program | "missing page", and the bytes before it have been written |
+| the same, through the direct map | **nobody notices: the kernel writes to a page that is no longer the program's** |
+| another program writes over the whole shared page while the kernel looks at it, in turns of 50 µs | the kernel always comes back, no answer that must not be. About 115,000 requests carried out with KVM and 15,000 to 22,000 without, and the kernel was cut off in the middle about 400 and 1,000 times |
+
+- With one CPU and nobody who takes pages away the second pair cannot happen here by itself. The kernel takes the page away for the try. Through the direct map a page must not be given to anybody else while a request uses it.
+- In the last row the page changes only when the timer comes at that moment. How often that was between two reads for the same request was not counted. The tests outside the kernel cover each of these places.
+
+## Requests that the kernel must refuse
+
+- On every way in 430 numbers that are no requests: each one that exists with one of the bits 3 to 63 set as well, and three others. All are refused.
+- More requests announced in the shared page than it has places, or fewer than were announced before: the whole call is refused and nothing is carried out. With a right number the kernel goes on where it was.
+
+## Programs that end inside the kernel
+
+| Tried | Came out |
+|---|---|
+| a program ends by a request in the shared page, with others before and behind it | the next program with the same number is right |
+| the time is over while the kernel copies for a program, 10 times | the same |
+| two programs give up the CPU inside a request, each with a stack of its own in the kernel | each comes back to its own call |
+| the same, and both have one stack | **the first one comes back with the registers of the second** |
+
+## Mistakes of the kernel that the CPU stops
+
+The kernel uses an address of a program outside of the copy, on every way in. The program has set the alignment check flag before, which would open `SMAP` if the kernel kept it.
+
+| Tried | With `SMAP` and `SMEP` | Without |
+|---|---|---|
+| read 8 bytes | page fault | the kernel gets the bytes |
+| call a function | page fault | it runs with the code segment of the kernel |
+
+`SYSRET` to 2^47, the first address that is not canonical: the general protection fault comes in the program, with `SWAPGS` and without it. This is a CPU by AMD. The other vendor's raises it in the kernel ([cpu-rules.md](cpu-rules.md)), and there the kernel leaves the try out. The address is put there by the kernel. Without KVM a program also gets there by itself, with a `SYSCALL` in the last two bytes of the lower half. With KVM no program has that page, because some CPUs do not bear code in it.
+
 ## Where the debug exception comes if the program has set the trap flag
 
 | Way back | The exception comes |
@@ -45,7 +83,7 @@ Through the call gate the flag comes along into the kernel. The first exception 
 
 ## Forbidden
 
-83 acts, 49 with an instruction and 34 with an address, each once with `SWAPGS` and once without it.
+84 acts, 50 with an instruction and 34 with an address, each once with `SWAPGS` and once without it.
 
 | Tried | Came out |
 |---|---|
@@ -62,9 +100,7 @@ Through the call gate the flag comes along into the kernel. The first exception 
 
 The program ends, the one beside it does not. The kernel prints which one it was.
 
-QEMU without KVM lets a program execute `INVD` and `WBINVD`, and has no exceptions of the vector registers. Its source says the same: [cpu-rules.md](cpu-rules.md#without-kvm-what-qemu-does-differently). There the tries expect that the three go through.
-
-Not tried: `VMMCALL`, which KVM answers before the kernel sees it.
+QEMU without KVM lets a program execute `INVD` and `WBINVD`, and has no exceptions of the vector registers. Its source says the same: [cpu-rules.md](cpu-rules.md#without-kvm-what-qemu-does-differently). There the tries expect that the three go through. With `VMMCALL` it is the other way round: KVM answers it before the kernel sees it, and the program goes on with -1 in `RAX`. Without KVM it is an invalid opcode.
 
 ## Found on the way
 
