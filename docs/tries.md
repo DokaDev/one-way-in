@@ -69,7 +69,47 @@ The kernel uses an address of a program outside of the copy, on every way in. Th
 | read 8 bytes | page fault | the kernel gets the bytes |
 | call a function | page fault | it runs with the code segment of the kernel |
 
-`SYSRET` to 2^47, the first address that is not canonical: the general protection fault comes in the program, with `SWAPGS` and without it. This is a CPU by AMD. The other vendor's raises it in the kernel ([cpu-rules.md](cpu-rules.md)), and there the kernel leaves the try out. The address is put there by the kernel. Without KVM a program also gets there by itself, with a `SYSCALL` in the last two bytes of the lower half. With KVM no program has that page, because some CPUs do not bear code in it.
+## A way back that fails
+
+The kernel puts 2^47, the first address that is not canonical, into the frame just before it goes back to the program.
+
+| Way back | The general protection fault comes |
+|---|---|
+| `SYSRET` | in the program. This is a CPU by AMD. Others raise it in the kernel ([cpu-rules.md](cpu-rules.md)), and there the kernel leaves this try out |
+| `IRETQ`, far `RET` | in the kernel, at this instruction, with the code segment of the kernel and, with `SWAPGS`, the base of the program |
+
+Only this program ends. The kernel knows the instruction by its address, and exchanges the base before it does anything else. QEMU without KVM does not look at the address: there all of them come in the program.
+
+Without KVM a program also gets there by itself, with a `SYSCALL` in the last two bytes of the lower half. With KVM no program has that page, because some CPUs do not bear code in it.
+
+## An `NMI` at every place
+
+A breakpoint at the first instruction of the entry, then the trap flag, one instruction at a time, to the last one before the program. The function that carries out the request is left out. In front of each instruction an `NMI` comes, in two ways as in [plan.md](plan.md#between-the-first-instruction-and-the-own-stack): built by the debug handler, and a real one. The handler writes down where it came. Without `SWAPGS` / with it:
+
+| Way | Places | On the stack pointer of the program | With flags of the program on | A handler that believes the code segment is wrong |
+|---|---|---|---|---|
+| `INT n` | 16 / 19 | 0 / 0 | 2 / 3 | - / 2 |
+| `SYSCALL`, `SYSRET` | 21 / 23 | 3 / 5 | 0 / 0 | - / 2 |
+| `SYSCALL`, `IRETQ` | 21 / 24 | 2 / 3 | 0 / 0 | - / 2 |
+| call gate, far `RET` | 18 / - | 0 / - | 4 / - | - |
+| `UD2` | 22 / 25 | 0 / 0 | 8 / 9 | - / 8 |
+| page fault | 28 / 31 | 0 / 0 | 14 / 15 | - / 14 |
+
+- Both ways came at each of the 248 places, and say the same. The places are the same with KVM and without it.
+- The four forms with `SYSCALL` once more with the trap flag left on by the mask instead of the breakpoint: the same places.
+- The flags are direction, I/O level, nested task and alignment check.
+- The handler that believes the code segment is wrong before the first `SWAPGS` and after the last. `UD2` and the page fault have more such places, because these entries first look whether it is a request at all.
+- The sign of the base, a value above the stack of the handler, its stack pointer, and the address of the descriptor table are wrong at none of the 122 places with `SWAPGS`. The sign only holds because no program can set its base here. With one CPU the last two only have to tell it from nothing.
+
+Not gone through: the entry of the timer, the common entry of the exceptions, the first way into a program, the second entry of the call gate for a set trap flag.
+
+The program calls with its trap flag set and its stack pointer in the kernel, by `SYSCALL`:
+
+| Trap flag in the mask | Debug exception has a stack of its own | Memory of the kernel at that address |
+|---|---|---|
+| yes | no | not written |
+| no | yes | not written |
+| no | no | **the CPU writes the frame there, and the handler all it keeps on the stack** |
 
 ## Where the debug exception comes if the program has set the trap flag
 
@@ -106,4 +146,5 @@ QEMU without KVM lets a program execute `INVD` and `WBINVD`, and has no exceptio
 
 - Loading 0 into `gs` in the kernel set the base of the kernel to 0. The next entry with `SWAPGS` had no stack and ended in a double fault. Now the segment registers of a program are loaded between two `SWAPGS`.
 - Setting the segment registers to 0 at a switch changed them for a program that was only cut off. They are kept for each program now.
+- An `NMI`, a double fault or a machine check while a program runs would have ended the program as if it had caused it. Now it ends the machine.
 - `UD2` as a request is far slower than the other ways with KVM, by a factor of about 50 to 100, and not without KVM. It fits what [cpu-rules.md](cpu-rules.md#in-a-virtual-machine-kvm-on-amd) says: KVM takes every invalid opcode itself. The page fault does not show this.
