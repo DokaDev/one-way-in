@@ -30,6 +30,9 @@ SECTIONS
         smap_places_start = .;
         KEEP(*(.smap_places))
         smap_places_end = .;
+        ways_back_start = .;
+        KEEP(*(.ways_back))
+        ways_back_end = .;
     } :rodata
     . = ALIGN(4096);
     .data : { *(.data .data.*) *(.got .got.*) } :data

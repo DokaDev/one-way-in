@@ -11,6 +11,7 @@ use one_way_in::{Access, UserRange};
 use crate::agreed::{Careless, LENGTH_WORD};
 use crate::copy::{FAULT, LOWER_HALF, copy_in_two_steps};
 use crate::cpu::{self, InterruptsOff};
+use crate::entries::Way;
 use crate::pages;
 use crate::stacks::Stack;
 use crate::turns;
@@ -156,9 +157,15 @@ fn give_up_inside() {
     }
 }
 
-/// Changes the address to which `SYSRET` goes back.
+/// Changes the address to which the kernel goes back.
 fn return_to(address: u64) {
     let top = Stack::Program(turns::running()).range().end;
-    // SAFETY: the second word that the entries for `SYSRET` push, and the program uses that way.
-    unsafe { ((top - 16) as *mut u64).write_volatile(address) };
+    // How many words the entry has pushed up to the address, or the CPU for it.
+    let words = match turns::way() {
+        Way::SyscallSysret => 2,
+        Way::CallGate => 4,
+        _ => 5,
+    };
+    // SAFETY: the word is there as long as the request is not over.
+    unsafe { ((top - words * 8) as *mut u64).write_volatile(address) };
 }

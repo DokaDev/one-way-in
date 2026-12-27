@@ -2,6 +2,7 @@
 //! What is tried, see docs/plan.md. Each try prints one line. Up to the bar it is the same in every
 //! boot if nothing is wrong; the numbers behind it are not.
 
+mod between;
 mod buffers;
 mod forbidden;
 mod inside;
@@ -36,12 +37,14 @@ pub fn all(protections: Protections) -> [u64; 2] {
             registers::flags(way, gs);
             registers::stack_pointers(way, gs);
             mistakes::use_address(way, gs, protections);
+            mistakes::return_to(way, gs);
+            between::every_place(way, gs);
         }
         forbidden::all(gs, protections);
-        mistakes::return_to(gs);
         inside::all(gs);
     }
     entries::set_swaps(false);
+    between::trapped();
     for check in Check::ALL {
         copy::set_check(check);
         buffers::all(check);

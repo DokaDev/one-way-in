@@ -56,42 +56,50 @@ pub fn use_address(way: Way, gs: &str, protections: Protections) {
     }
 }
 
-/// `SYSRET` to an address that is not canonical: put there by the kernel, or by a program that has the
-/// last page. With KVM no program gets it, because some CPUs do not bear it.
-pub fn return_to(gs: &str) {
+/// Back to an address that is not canonical: put there by the kernel, or by a program that has the last
+/// page. With KVM no program gets that page, because some CPUs do not bear it.
+pub fn return_to(way: Way, gs: &str) {
     const SYSCALL: [u8; 2] = [0x0f, 0x05];
-    if !cpu::is_amd() {
-        println!("NOT_TRIED return_to gs={gs} | the exception would come in the kernel");
+    // An AMD CPU leaves the address to the program. The others check it, but QEMU does not.
+    let by_sysret = way == Way::SyscallSysret;
+    let expected = if by_sysret || cpu::is_emulated() {
+        "GP_in_program"
+    } else {
+        "GP_in_kernel"
+    };
+    if by_sysret && !cpu::is_amd() {
+        println!("NOT_TRIED return_to gs={gs} | the kernel would be on the stack of the program");
         return;
     }
-    let way = Way::SyscallSysret;
-    let mut ends = [None; 2];
-    ends[0] = Some(careless_beside_work(way, Careless::ReturnTo).0);
-    if cpu::is_emulated() {
+    let (end, _) = careless_beside_work(way, Careless::ReturnTo);
+    report_return(way, gs, "kernel", expected, end);
+    if by_sysret && cpu::is_emulated() {
         let start = Start {
             last_page: Some(SYSCALL),
             ..Start::new(Program::LastPage, way, [0; 2])
         };
         let ([end], _) = together([start], LIMIT_US, TURN_US);
-        ends[1] = Some(end);
+        report_return(way, gs, "last_page", expected, end);
     }
-    for (by, end) in ["kernel", "last_page"].into_iter().zip(ends) {
-        let Some(end) = end else { continue };
-        let came_out = match end {
-            End::Stopped(exception)
-                if exception.vector == exceptions::PROTECTION && exception.rip == NOT_CANONICAL =>
-            {
-                "GP_in_program"
+}
+
+fn report_return(way: Way, gs: &str, by: &str, expected: &str, end: End) {
+    let came_out = match end {
+        End::Stopped(exception) if exception.vector == exceptions::PROTECTION => {
+            match exception.rip {
+                NOT_CANONICAL => "GP_in_program",
+                rip if rip > NOT_CANONICAL => "GP_in_kernel",
+                _ => "GP_elsewhere",
             }
-            _ => "something_else",
-        };
-        report(
-            format_args!("return_to gs={gs} by={by}"),
-            "GP_in_program",
-            came_out,
-            format_args!("{end}"),
-        );
-    }
+        }
+        _ => "something_else",
+    };
+    report(
+        format_args!("return_to way={way} gs={gs} by={by}"),
+        expected,
+        came_out,
+        format_args!("{end}"),
+    );
 }
 
 /// The second page of a buffer is taken away between check and copy.

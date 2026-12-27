@@ -9,11 +9,13 @@ use core::sync::atomic::{AtomicU64, Ordering::Relaxed};
 
 use crate::careless;
 use crate::copy;
-use crate::entries::{self, SWAPS, clear_alignment_check, swap_if_from_program};
+use crate::entries::{self, SWAPS, clear_alignment_check, swap_if_from_program, way_back};
 use crate::machine;
 use crate::segments::{self, Table};
 use crate::stacks::Stack;
+use crate::trap;
 use crate::turns::{self, Exception};
+use crate::walk::{self, STEP};
 
 /// In the flags.
 const TRAP: u64 = 1 << 8;
@@ -21,7 +23,7 @@ const TRAP: u64 = 1 << 8;
 /// Of the exceptions.
 const COUNT: usize = 32;
 const DEBUG: u64 = 1;
-const NMI: u64 = 2;
+pub const NMI: u64 = 2;
 pub const UNDEFINED: u64 = 6;
 pub const DOUBLE_FAULT: u64 = 8;
 const MACHINE_CHECK: u64 = 18;
@@ -54,19 +56,42 @@ const RAX: usize = 14;
 
 /// What lies on the stack when `exception` is called, the same for all 32.
 #[repr(C)]
-struct Frame {
+pub struct Frame {
     /// In the order of `REGISTERS`.
     registers: [u64; 15],
     vector: u64,
     /// 0 for the exceptions without one.
     error_code: u64,
     /// Undefined for a double fault.
-    rip: u64,
-    cs: u64,
-    rflags: u64,
-    rsp: u64,
-    ss: u64,
+    pub rip: u64,
+    pub cs: u64,
+    pub rflags: u64,
+    pub rsp: u64,
+    pub ss: u64,
 }
+
+/// All that the entry has pushed, in the order of `REGISTERS`.
+macro_rules! pop_registers {
+    () => {
+        "pop r15
+        pop r14
+        pop r13
+        pop r12
+        pop r11
+        pop r10
+        pop r9
+        pop r8
+        pop rdi
+        pop rsi
+        pop rbp
+        pop rbx
+        pop rdx
+        pop rcx
+        pop rax"
+    };
+}
+
+pub(crate) use pop_registers;
 
 // The CPU pushes ss, rsp, rflags, cs, rip, and an error code for some exceptions. The entries push
 // a 0 for the others, then the number. Every entry has 16 bytes. The CPU aligns the stack to 16
@@ -110,28 +135,12 @@ exception_entries:
     mov rsi, cr2
     cld
     call {exception}
-    pop r15
-    pop r14
-    pop r13
-    pop r12
-    pop r11
-    pop r10
-    pop r9
-    pop r8
-    pop rdi
-    pop rsi
-    pop rbp
-    pop rbx
-    pop rdx
-    pop rcx
-    pop rax
-    add rsp, 16
     "#,
+    pop_registers!(),
+    "add rsp, 16",
     swap_if_from_program!("8"),
-    r#"
-    iretq
-    .popsection
-    "#,
+    way_back!("iretq"),
+    ".popsection",
     // 8, 10 to 14, 17, 21, 29, 30.
     with_error_code = const 0x6022_7d00_u32,
     exception = sym exception,
@@ -158,6 +167,13 @@ pub fn start() {
     unsafe {
         asm!("lidt [{}]", in(reg) &table, options(readonly, nostack, preserves_flags));
     }
+}
+
+/// Whether the debug exception has a stack of its own. Without one it is on that of what it interrupts.
+pub fn set_debug_stack(own: bool) {
+    let entry = &raw const exception_entries as u64 + DEBUG * 16;
+    let stack = if own { segments::DEBUG_STACK } else { 0 };
+    set_gate(DEBUG, entry, stack, 0);
 }
 
 /// `handler` runs with interrupts off, and ends with `iretq`. It is on the stack of what it interrupts,
@@ -197,7 +213,18 @@ pub fn expect(vector: u64, addresses: Range<u64>) {
 extern "C" fn exception(frame: &mut Frame, cr2: u64) {
     // The other bits of a selector in the frame say which segment it was.
     let from_program = frame.cs & 3 == 3;
-    if frame.vector == DEBUG && take_single_step() {
+    let status = if frame.vector == DEBUG {
+        take_debug_status()
+    } else {
+        0
+    };
+    if frame.vector == DEBUG && walk::debug(frame, status)
+        || frame.vector == NMI && walk::nmi(frame)
+        || status & STEP != 0 && trap::debug(frame)
+    {
+        return;
+    }
+    if status & STEP != 0 {
         if from_program {
             // It has set the flag itself, and that is not forbidden.
             frame.rflags &= !TRAP;
@@ -210,7 +237,9 @@ extern "C" fn exception(frame: &mut Frame, cr2: u64) {
             return;
         }
     }
-    if from_program {
+    // These are not the fault of the program that they come in.
+    let of_the_machine = matches!(frame.vector, NMI | DOUBLE_FAULT | MACHINE_CHECK);
+    if !of_the_machine && (from_program || entries::way_back_failed(frame.rip, frame.rsp)) {
         turns::stop(Exception {
             vector: frame.vector,
             error_code: frame.error_code,
@@ -251,16 +280,15 @@ extern "C" fn exception(frame: &mut Frame, cr2: u64) {
     })
 }
 
-/// Whether the trap flag has led to this debug exception. `INT1` of a program does it too, and its gate
-/// cannot be closed to programs.
-fn take_single_step() -> bool {
-    const SINGLE_STEP: u64 = 1 << 14;
-    /// What the register holds if there was nothing.
+/// What has led to this debug exception: with `STEP` the trap flag. `INT1` of a program does it too, and
+/// its gate cannot be closed to programs. Then it is 0.
+fn take_debug_status() -> u64 {
+    /// What the register holds if there was nothing. The bits that are 1 there say nothing.
     const NONE: u64 = 0xffff_0ff0;
     let status: u64;
     // SAFETY: the register only says what has happened, and the CPU never clears it.
     unsafe {
         asm!("mov {}, dr6", "mov dr6, {}", out(reg) status, in(reg) NONE, options(nomem, nostack, preserves_flags));
     }
-    status & SINGLE_STEP != 0
+    status & !NONE
 }

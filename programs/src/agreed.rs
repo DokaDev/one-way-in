@@ -107,6 +107,10 @@ numbered! {
         GiveUpInside = 19,
         /// Makes a request with the last two bytes of the lower half.
         LastPage = 20,
+        /// Requests with these flags set, as many as there are to be. (The flags, how many.)
+        FlagsOften = 21,
+        /// A request with the trap flag set and this stack pointer. (The stack pointer.)
+        Trapped = 22,
     }
 }
 
@@ -195,7 +199,7 @@ numbered! {
         LengthTwice = 0x104,
         /// `GiveUp`, also with one stack for two programs.
         GiveUpInside = 0x105,
-        /// Goes back to this address. Only for `SYSRET`.
+        /// Goes back to this address.
         ReturnTo = 0x106,
     }
 }

@@ -256,6 +256,13 @@ pub fn running() -> usize {
     running
 }
 
+/// The way of the running program.
+pub fn way() -> Way {
+    let _off = InterruptsOff::new();
+    let now = NOW.borrow();
+    now.programs[now.running].expect("a program that runs").way
+}
+
 /// Comes back when the caller has its next turn.
 pub fn give_up() {
     go_on(|now| now.next());

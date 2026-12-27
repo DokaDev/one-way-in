@@ -64,10 +64,10 @@ pub fn start() {
     for (number, stack) in [
         (DOUBLE_FAULT_STACK, Stack::DoubleFault),
         (DEBUG_STACK, Stack::Debug),
-        (NMI_STACK, Stack::Nmi),
     ] {
         set_stack(0x24, number - 1, stack.range().end);
     }
+    set_stack(0x24, NMI_STACK - 1, nmi_stack_top());
     // There is no table of allowed ports: it would start behind the end of the segment.
     let size = size_of_val(&TASK_STATE) as u32;
     TASK_STATE[25].store(size << 16, Relaxed);
@@ -106,6 +106,28 @@ pub fn start() {
             task = in(reg) u32::from(TASK),
         );
     }
+}
+
+/// Two words are left above the frames, so that they stay aligned. The first one is `value`.
+pub fn set_above_nmi_stack(value: u64) {
+    // SAFETY: inside the stack, and nothing else uses the word.
+    unsafe { (nmi_stack_top() as *mut u64).write_volatile(value) };
+}
+
+pub fn nmi_stack_top() -> u64 {
+    Stack::Nmi.range().end - 16
+}
+
+/// Whether the CPU has the segment table of `start`. With one for each CPU its address would say which
+/// CPU this is.
+pub fn is_own_table_in_use() -> bool {
+    let mut table = Table {
+        limit: 0,
+        address: 0,
+    };
+    // SAFETY: writes the 10 bytes of the operand.
+    unsafe { asm!("sgdt [{}]", in(reg) &raw mut table, options(nostack, preserves_flags)) };
+    table.address == SEGMENTS.as_ptr() as u64
 }
 
 /// Programs get into the kernel at `entry` with a far call, or no longer.

@@ -50,6 +50,8 @@ extern "C" fn _start(program: u64, instruction: u64, argument: u64, second: u64)
         Program::ChangeLength => careless::change_length(),
         Program::GiveUpInside => careless::give_up_inside(argument),
         Program::LastPage => careless::last_page(),
+        Program::FlagsOften => registers::flags_often(calls, argument, second),
+        Program::Trapped => careless::trapped(argument),
     };
     calls.end(result)
 }

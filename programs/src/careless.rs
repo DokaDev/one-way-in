@@ -4,7 +4,7 @@
 use core::arch::{asm, naked_asm};
 use core::sync::atomic::{AtomicU64, Ordering};
 
-use crate::agreed::{Careless, KNOWN, LENGTH, LENGTH_WORD, OTHER_LENGTH};
+use crate::agreed::{Careless, FINISHED, KNOWN, LENGTH, LENGTH_WORD, OTHER_LENGTH};
 use crate::buffers;
 use crate::call::Calls;
 use crate::numbers::{LARGEST, Request};
@@ -71,4 +71,30 @@ pub fn last_page() -> u64 {
     unsafe {
         asm!("jmp {}", in(reg) (1_u64 << 47) - 2, in("rax") Request::Nothing as u64, options(noreturn));
     }
+}
+
+/// Only with `SYSCALL`. The kernel does not take the flag back this time. It is set one instruction
+/// earlier than the stack pointer, which `popfq` still needs.
+pub fn trapped(stack_pointer: u64) -> u64 {
+    // SAFETY: the stack pointer comes back before anything uses it.
+    unsafe {
+        asm!(
+            "mov r12, rsp",
+            "pushfq",
+            "or dword ptr [rsp], 1 << 8",
+            "popfq",
+            "mov rsp, r13",
+            "syscall",
+            "mov rsp, r12",
+            "pushfq",
+            "and dword ptr [rsp], ~(1 << 8)",
+            "popfq",
+            in("r13") stack_pointer,
+            out("r12") _,
+            inlateout("rax") Request::Nothing as u64 => _,
+            lateout("rcx") _, lateout("r11") _, lateout("rdx") _, lateout("rsi") _,
+            lateout("rdi") _, lateout("r8") _, lateout("r9") _, lateout("r10") _,
+        );
+    }
+    FINISHED
 }

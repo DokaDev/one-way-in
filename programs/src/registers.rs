@@ -222,6 +222,11 @@ pub fn flags(calls: Calls, flags: u64) -> u64 {
     FINISHED
 }
 
+pub fn flags_often(calls: Calls, value: u64, count: u64) -> u64 {
+    let ends = (0..count).map(|_| flags(calls, value));
+    ends.fold(FINISHED, |all, end| if all == FINISHED { end } else { all })
+}
+
 pub fn stack_pointer(calls: Calls, stack_pointer: u64) -> u64 {
     let mut given = core::array::from_fn(|register| known(1, 1, register));
     given[RAX] = Request::Sum as u64;

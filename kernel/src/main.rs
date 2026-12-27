@@ -22,9 +22,11 @@ mod segments;
 mod stacks;
 mod switch;
 mod timer;
+mod trap;
 mod tries;
 mod turns;
 mod vectors;
+mod walk;
 
 use core::arch::naked_asm;
 use core::panic::PanicInfo;

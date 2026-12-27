@@ -9,7 +9,7 @@
 //! and the last instructions. So everything that comes from a program and goes back to it has to
 //! exchange the two, whether it uses `gs` or not.
 
-use core::arch::naked_asm;
+use core::arch::{asm, naked_asm};
 use core::fmt;
 use core::sync::atomic::{AtomicU64, Ordering::Relaxed};
 
@@ -123,7 +123,22 @@ macro_rules! swap_if_from_program {
     };
 }
 
-pub(crate) use {clear_alignment_check, smap_place, swap_if_from_program};
+/// The last instruction on a way to a program. If the address there is not canonical, the exception comes
+/// in the kernel, but with the base of `gs` of the program. So the places are written down.
+macro_rules! way_back {
+    ($instruction:literal) => {
+        concat!(
+            "773: ",
+            $instruction,
+            "
+            .pushsection .ways_back, \"a\", @progbits
+            .quad 773b
+            .popsection"
+        )
+    };
+}
+
+pub(crate) use {clear_alignment_check, smap_place, swap_if_from_program, way_back};
 
 /// The seventh argument of `request` lies on the stack, and the fourth in another register than the
 /// program had to use: `SYSCALL` takes `rcx` for itself.
@@ -176,7 +191,7 @@ macro_rules! entries {
                 clear_rcx_and_r11!(),
                 $interrupts_off,
                 $swap,
-                "iretq",
+                way_back!("iretq"),
                 request = sym request,
             )
         }
@@ -225,7 +240,7 @@ macro_rules! entries {
                 clear_rcx_and_r11!(),
                 $interrupts_off,
                 $swap,
-                "iretq",
+                way_back!("iretq"),
                 request = sym request,
                 stacks = sym STACKS,
                 data = const PROGRAM_DATA,
@@ -322,7 +337,7 @@ pub extern "C" fn call_gate() {
         clear_rcx_and_r11!(),
         // With the trap flag among them, the exception comes after the next instruction.
         "popfq",
-        "retfq",
+        way_back!("retfq"),
         ".global call_gate_traced",
         "call_gate_traced:",
         "pushfq",
@@ -373,7 +388,7 @@ extern "C" fn timer_entry() {
         "pop rcx",
         "pop rax",
         swap_if_from_program!("8"),
-        "iretq",
+        way_back!("iretq"),
         swaps = sym SWAPS,
         tick = sym turns::tick,
     )
@@ -394,7 +409,7 @@ pub extern "C" fn into_program() {
         "xor r10d, r10d",
         "xor r11d, r11d",
         swap_if_from_program!("8"),
-        "iretq",
+        way_back!("iretq"),
         swaps = sym SWAPS,
     )
 }
@@ -420,6 +435,62 @@ unsafe extern "C" {
     /// Set by link.ld. Between them are the addresses of all `clac` and `stac`.
     static smap_places_start: u64;
     static smap_places_end: u64;
+    static ways_back_start: u64;
+    static ways_back_end: u64;
+}
+
+/// Whether the exception of the kernel at `rip` was the way back to a program. If so, the kernel has its
+/// base of `gs` again afterwards, and the program can only be ended.
+pub fn way_back_failed(rip: u64, rsp: u64) -> bool {
+    let mut place = &raw const ways_back_start;
+    // SAFETY: the linker has put one address after the other here.
+    while place != &raw const ways_back_end && unsafe { place.read() } != rip {
+        // SAFETY: not behind the end yet.
+        place = unsafe { place.add(1) };
+    }
+    if place == &raw const ways_back_end {
+        return false;
+    }
+    // SAFETY: at such a place the stack pointer leads to an address and a code segment.
+    let code_segment = unsafe { (rsp as *const u64).add(1).read() };
+    // The kernel can also go back to itself with the same instruction.
+    let to_program = code_segment & 3 == 3;
+    if to_program && SWAPS.load(Relaxed) != 0 {
+        // SAFETY: the instruction before the one that has failed was the same.
+        unsafe { asm!("swapgs", options(nomem, nostack, preserves_flags)) };
+    }
+    to_program
+}
+
+/// Where the base of `gs` leads while the CPU is in the kernel, with `SWAPGS`.
+pub fn data_of_kernel() -> u64 {
+    STACKS.as_ptr() as u64
+}
+
+/// The first instruction of the kernel on this way.
+pub fn first_instruction(way: Way) -> u64 {
+    let swaps = SWAPS.load(Relaxed) != 0;
+    let entry: extern "C" fn() = match (way, swaps) {
+        (Way::Interrupt, false) => interrupt,
+        (Way::Interrupt, true) => interrupt_swapped,
+        (Way::SyscallSysret, false) => syscall_sysret,
+        (Way::SyscallSysret, true) => syscall_sysret_swapped,
+        (Way::SyscallIretq, false) => syscall_iretq,
+        (Way::SyscallIretq, true) => syscall_iretq_swapped,
+        (Way::CallGate, _) => call_gate,
+        (Way::UndefinedInstruction, false) => undefined,
+        (Way::UndefinedInstruction, true) => undefined_swapped,
+        (Way::PageFault, false) => page_fault,
+        (Way::PageFault, true) => page_fault_swapped,
+    };
+    entry as usize as u64
+}
+
+/// On purpose wrong: `SYSCALL` leaves the trap flag of the program on.
+pub fn set_trap_masked(masked: bool) {
+    let mask = if masked { MASK } else { MASK & !TRAP };
+    // SAFETY: with a stack of its own the debug exception can come at any instruction.
+    unsafe { timer::write(SFMASK, mask) };
 }
 
 /// Before the first program, and before the first interrupt.
@@ -434,8 +505,9 @@ pub fn start(smap: bool) {
     unsafe {
         timer::write(EFER, timer::read(EFER) | 1);
         timer::write(STAR, selectors);
-        timer::write(SFMASK, MASK);
     }
+    set_trap_masked(true);
+    segments::set_above_nmi_stack(data_of_kernel());
     set_swaps(false);
 }
 
@@ -452,7 +524,7 @@ pub fn set_swaps(swaps: bool) {
     set_handler(UNDEFINED, undefined);
     set_handler(PAGE_FAULT, page_fault);
     segments::set_call_gate((!swaps).then_some(call_gate));
-    let base = if swaps { STACKS.as_ptr() as u64 } else { 0 };
+    let base = if swaps { data_of_kernel() } else { 0 };
     // SAFETY: no code but the entries that were set here uses `gs`.
     unsafe {
         timer::write(GS_BASE, base);
