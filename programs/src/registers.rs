@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //! What is in the registers before and after a request.
 
-use core::arch::x86_64::_rdtsc;
 use core::arch::{asm, naked_asm};
 use core::sync::atomic::{AtomicU64, Ordering::Relaxed};
 
 use crate::agreed::{ASK, FINISHED, GATE, Instruction, VECTOR, WRONG};
 use crate::call::Calls;
 use crate::numbers::{REFUSED, Request};
+use crate::time;
 
 /// In the order of the names in `agreed`, up to `rflags`.
 const COUNT: usize = 17;
@@ -172,8 +172,6 @@ fn plain_flags(found: &[u64; COUNT]) -> u64 {
 /// Goes on until the time is over or something is wrong.
 pub fn all(calls: Calls, argument: u64) -> u64 {
     let owner = argument & 0xff;
-    // SAFETY: reading the counter changes nothing, and programs may.
-    let time = || unsafe { _rdtsc() };
     let end = time() + (argument >> 8);
     let vectors = core::array::from_fn(|word| known(owner, 0, 32 + word));
     // Another way of rounding for each, all exceptions masked.

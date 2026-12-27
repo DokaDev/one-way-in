@@ -35,7 +35,7 @@ impl fmt::Display for Wrong {
     }
 }
 
-fn is_right(end: End) -> bool {
+pub fn is_right(end: End) -> bool {
     matches!(end, End::Asked(number) if number as u32 == FINISHED as u32)
 }
 

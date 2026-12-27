@@ -83,15 +83,25 @@ pub static SWAPS: AtomicU64 = AtomicU64::new(0);
 /// The vector of the exception with which the running program makes its requests, or 0.
 static ASKS: AtomicU64 = AtomicU64::new(0);
 
+/// `clac` or `stac`. A CPU without `SMAP` does not have them, so their places are written down.
+macro_rules! smap_place {
+    ($instruction:literal) => {
+        concat!(
+            "771: ",
+            $instruction,
+            "
+            .pushsection .smap_places, \"a\", @progbits
+            .quad 771b
+            .popsection"
+        )
+    };
+}
+
 /// A program can set the alignment check flag, and with it `SMAP` does not bind the kernel. A gate
-/// leaves the flag as it is. A CPU without `SMAP` does not have the instruction, so its places are
-/// written down.
+/// leaves the flag as it is.
 macro_rules! clear_alignment_check {
     () => {
-        "771: clac
-        .pushsection .clac_places, \"a\", @progbits
-        .quad 771b
-        .popsection"
+        $crate::entries::smap_place!("clac")
     };
 }
 
@@ -113,7 +123,7 @@ macro_rules! swap_if_from_program {
     };
 }
 
-pub(crate) use {clear_alignment_check, swap_if_from_program};
+pub(crate) use {clear_alignment_check, smap_place, swap_if_from_program};
 
 /// The seventh argument of `request` lies on the stack, and the fourth in another register than the
 /// program had to use: `SYSCALL` takes `rcx` for itself.
@@ -407,15 +417,15 @@ const GS_BASE: u32 = 0xc000_0101;
 const OTHER_GS_BASE: u32 = 0xc000_0102;
 
 unsafe extern "C" {
-    /// Set by link.ld. Between them are the addresses of all `clac`.
-    static clac_places_start: u64;
-    static clac_places_end: u64;
+    /// Set by link.ld. Between them are the addresses of all `clac` and `stac`.
+    static smap_places_start: u64;
+    static smap_places_end: u64;
 }
 
 /// Before the first program, and before the first interrupt.
 pub fn start(smap: bool) {
     if !smap {
-        leave_out_clac();
+        leave_out_smap();
     }
     set_handler(TIMER, timer_entry);
     let selectors = u64::from(segments::SYSRET_BASE) << 48 | u64::from(segments::CODE) << 32;
@@ -479,10 +489,10 @@ pub fn set_running(way: Way, stack: u64) {
 }
 
 /// Writes an instruction of the same length that does nothing over each of them.
-fn leave_out_clac() {
+fn leave_out_smap() {
     const NOTHING: [u8; 3] = [0x0f, 0x1f, 0x00];
-    let mut place = &raw const clac_places_start;
-    while place != &raw const clac_places_end {
+    let mut place = &raw const smap_places_start;
+    while place != &raw const smap_places_end {
         // SAFETY: the linker has put one address after the other here. Each is one of 3 bytes in the
         // code, which can be written through the direct map, and nobody executes them yet.
         unsafe {

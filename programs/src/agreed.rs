@@ -8,6 +8,9 @@ pub const SHARED: u64 = 0x5f_0000;
 pub const STACK_BOTTOM: u64 = 0x5f_8000;
 pub const STACK_TOP: u64 = 0x5f_c000;
 
+/// Whole pages at the end of the data of a program, for buffers.
+pub const AREA_SIZE: u64 = 18 * 4096;
+
 /// Never mapped. An access to it can mean a request.
 pub const ASK: u64 = 0x5e_0000;
 /// The instruction that does it has to be `test [ASK], al` with this many bytes.
@@ -71,6 +74,14 @@ numbered! {
         StackPointer = 4,
         /// Something that it must not. (Which [`Forbidden`], and an address.)
         Forbidden = 5,
+        /// Asks the kernel to read a buffer. (Address, length.)
+        ReadBuffer = 6,
+        /// Asks the kernel to write a buffer, and looks at all memory around it. (Address, length.)
+        WriteBuffer = 7,
+        /// The largest buffers to the kernel and back. (As for `Registers`.)
+        Buffers = 8,
+        /// Requests in the shared page. (How many rounds.)
+        Page = 9,
     }
 }
 
@@ -150,3 +161,12 @@ pub const REGISTERS: [&str; 20] = [
     "rax", "rbx", "rcx", "rdx", "rsi", "rdi", "rbp", "r8", "r9", "r10", "r11", "r12", "r13", "r14",
     "r15", "rsp", "rflags", "vectors", "segments", "gs_base",
 ];
+
+/// The programs with one buffer end with the number of the error from bit 8 on, and one of these.
+pub const BYTES_RIGHT: u64 = 2;
+/// Nothing was copied.
+pub const BYTES_UNCHANGED: u64 = 3;
+/// The first bytes of the buffer were copied, and the others not.
+pub const BYTES_BEGUN: u64 = 4;
+/// Something else, or memory outside of the buffer has changed.
+pub const BYTES_WRONG: u64 = 5;

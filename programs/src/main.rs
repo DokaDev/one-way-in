@@ -5,11 +5,13 @@
 
 #[allow(dead_code)]
 mod agreed;
+mod buffers;
 mod call;
 mod forbidden;
 #[path = "../../src/numbers.rs"]
 #[allow(dead_code)]
 mod numbers;
+mod page;
 mod registers;
 
 use core::arch::asm;
@@ -21,7 +23,7 @@ use numbers::Request;
 
 /// The kernel sets the stack pointer as after a call.
 #[unsafe(no_mangle)]
-extern "C" fn _start(program: u64, instruction: u64, argument: u64, address: u64) -> ! {
+extern "C" fn _start(program: u64, instruction: u64, argument: u64, second: u64) -> ! {
     let calls = Calls(Instruction::from_number(instruction).expect("an instruction"));
     let result = match Program::from_number(program).expect("a program") {
         Program::Nothing => nothing(calls),
@@ -29,7 +31,11 @@ extern "C" fn _start(program: u64, instruction: u64, argument: u64, address: u64
         Program::Registers => registers::all(calls, argument),
         Program::Flags => registers::flags(calls, argument),
         Program::StackPointer => registers::stack_pointer(calls, argument),
-        Program::Forbidden => forbidden::act(argument, address),
+        Program::Forbidden => forbidden::act(argument, second),
+        Program::ReadBuffer => buffers::read(calls, argument, second),
+        Program::WriteBuffer => buffers::write(calls, argument, second),
+        Program::Buffers => buffers::often(calls, argument),
+        Program::Page => page::rounds(calls, argument),
     };
     calls.end(result)
 }
@@ -51,6 +57,12 @@ fn work(calls: Calls, steps: u64) -> u64 {
         }
     }
     value
+}
+
+/// In steps of the time stamp counter.
+fn time() -> u64 {
+    // SAFETY: reading the counter changes nothing, and programs may.
+    unsafe { core::arch::x86_64::_rdtsc() }
 }
 
 /// Not allowed to a program, so the kernel ends it and says where.

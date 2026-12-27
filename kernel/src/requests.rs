@@ -4,13 +4,13 @@
 use core::cell::UnsafeCell;
 use core::sync::atomic::AtomicU64;
 
-use one_way_in::numbers::{Error, Request, to_word};
-use one_way_in::{Access, Call, Ring, WORDS};
+use one_way_in::numbers::{ARGUMENTS, Error, Request, to_word};
+use one_way_in::{Access, Ring, WORDS};
 
 use crate::copy::copy;
 use crate::memory::Page;
 use crate::pages::PROGRAMS;
-use crate::turns;
+use crate::turns::{self, End};
 
 /// Called by all entries, on the stack of the program in the kernel and with interrupts on.
 pub extern "C" fn request(
@@ -22,26 +22,24 @@ pub extern "C" fn request(
     sixth: u64,
     number: u64,
 ) -> u64 {
-    to_word(carry_out(&Call {
-        number,
-        arguments: [first, second, third, fourth, fifth, sixth],
-    }))
+    let arguments = [first, second, third, fourth, fifth, sixth];
+    to_word(Request::from_number(number).and_then(|request| carry_out(request, arguments)))
 }
 
-fn carry_out(call: &Call) -> Result<u64, Error> {
-    match Request::from_number(call.number)? {
+fn carry_out(request: Request, arguments: [u64; ARGUMENTS]) -> Result<u64, Error> {
+    let [first, second, ..] = arguments;
+    match request {
         Request::Nothing => Ok(0),
-        Request::Sum => Ok(call
-            .arguments
+        Request::Sum => Ok(arguments
             .iter()
             .fold(0, |sum, argument| sum.wrapping_add(*argument))),
-        Request::ReadBuffer => copy(Access::Read, call.arguments[0], call.arguments[1]),
-        Request::WriteBuffer => copy(Access::Write, call.arguments[0], call.arguments[1]),
+        Request::ReadBuffer => copy(Access::Read, first, second),
+        Request::WriteBuffer => copy(Access::Write, first, second),
         Request::GiveUp => {
             turns::give_up();
             Ok(0)
         }
-        Request::End => turns::end(turns::End::Asked(call.arguments[0])),
+        Request::End => turns::end(End::Asked(first)),
         Request::LookAtPage => look_at_page(),
     }
 }
@@ -74,16 +72,15 @@ fn look_at_page() -> Result<u64, Error> {
     let mut count = 0;
     while let Some(taken) = round.take() {
         count += 1;
-        match Request::from_number(taken.call.number) {
-            Ok(Request::LookAtPage) => taken.answer(Err(Error::NoSuchRequest)),
+        match taken.request() {
             // The others are to find the answer.
             Ok(Request::GiveUp) => {
                 taken.answer(Ok(0));
                 turns::give_up();
             }
-            _ => {
-                let answer = carry_out(&taken.call);
-                taken.answer(answer);
+            request => {
+                let arguments = taken.call.arguments;
+                taken.answer(request.and_then(|request| carry_out(request, arguments)));
             }
         }
     }

@@ -7,6 +7,7 @@ use core::arch::{asm, global_asm};
 use core::ops::Range;
 use core::sync::atomic::{AtomicU64, Ordering::Relaxed};
 
+use crate::copy;
 use crate::entries::{self, SWAPS, clear_alignment_check, swap_if_from_program};
 use crate::machine;
 use crate::segments::{self, Table};
@@ -45,6 +46,9 @@ const REGISTERS: [&str; 15] = [
     "r15", "r14", "r13", "r12", "r11", "r10", "r9", "r8", "rdi", "rsi", "rbp", "rbx", "rdx", "rcx",
     "rax",
 ];
+
+/// Place in `REGISTERS`.
+const RAX: usize = 14;
 
 /// What lies on the stack when `exception` is called, the same for all 32.
 #[repr(C)]
@@ -211,6 +215,13 @@ extern "C" fn exception(frame: &mut Frame, cr2: u64) {
             address: cr2,
             rip: frame.rip,
         });
+    }
+    if frame.vector == PAGE_FAULT
+        && let Some((rip, result)) = copy::after_fault(frame.rip, cr2, frame.error_code)
+    {
+        frame.rip = rip;
+        frame.registers[RAX] = result;
+        return;
     }
     println!(
         "\nEXCEPTION vector={} name={} error={:#x} cr2={cr2:#x} rip={:#x} rsp={:#x}",

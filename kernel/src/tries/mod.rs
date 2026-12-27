@@ -2,6 +2,7 @@
 //! What is tried, see docs/plan.md. Each try prints one line. Up to the bar it is the same in every
 //! boot if nothing is wrong; the numbers behind it are not.
 
+mod buffers;
 mod forbidden;
 mod registers;
 
@@ -10,7 +11,8 @@ use core::sync::atomic::{AtomicU64, Ordering::Relaxed};
 
 use one_way_in::numbers::REFUSED;
 
-use crate::agreed::{FINISHED, Program};
+use crate::agreed::Program;
+use crate::copy::{self, Check};
 use crate::cpu::Protections;
 use crate::entries::{self, Way};
 use crate::turns::{self, End, Ran, Start};
@@ -27,7 +29,7 @@ pub fn all(protections: Protections) -> [u64; 2] {
         entries::set_swaps(swaps);
         let gs = if swaps { "swapped" } else { "unused" };
         for way in Way::ALL.into_iter().filter(|way| !swaps || way.can_swap()) {
-            nothing(way, gs);
+            by_itself(way, gs);
             registers::known(way, gs);
             registers::flags(way, gs);
             registers::stack_pointers(way, gs);
@@ -35,6 +37,10 @@ pub fn all(protections: Protections) -> [u64; 2] {
         forbidden::all(gs, protections);
     }
     entries::set_swaps(false);
+    for check in Check::ALL {
+        copy::set_check(check);
+        buffers::all(check);
+    }
     TRIES.each_ref().map(|count| count.load(Relaxed))
 }
 
@@ -114,17 +120,23 @@ impl fmt::Display for End {
     }
 }
 
-/// One request for nothing, then the end.
-fn nothing(way: Way, gs: &str) {
-    let (end, _) = beside_work(Program::Nothing, way, [0; 2]);
-    let came_out = match end {
-        End::Asked(FINISHED) => "finished",
-        _ => "something_else",
-    };
-    report(
-        format_args!("nothing way={way} gs={gs}"),
-        "finished",
-        came_out,
-        format_args!("end={end}"),
-    );
+/// Programs that say themselves whether all was right: one request for nothing, and many in the shared
+/// page.
+fn by_itself(way: Way, gs: &str) {
+    for (name, program, argument) in [
+        ("nothing", Program::Nothing, 0),
+        ("shared_page", Program::Page, 200),
+    ] {
+        let (end, _) = beside_work(program, way, [argument, 0]);
+        report(
+            format_args!("{name} way={way} gs={gs}"),
+            "finished",
+            if registers::is_right(end) {
+                "finished"
+            } else {
+                "something_else"
+            },
+            format_args!("end={end}"),
+        );
+    }
 }

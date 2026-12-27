@@ -27,9 +27,9 @@ SECTIONS
     .rodata : {
         *(.rodata .rodata.*)
         . = ALIGN(8);
-        clac_places_start = .;
-        KEEP(*(.clac_places))
-        clac_places_end = .;
+        smap_places_start = .;
+        KEEP(*(.smap_places))
+        smap_places_end = .;
     } :rodata
     . = ALIGN(4096);
     .data : { *(.data .data.*) *(.got .got.*) } :data
