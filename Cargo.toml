@@ -1,0 +1,12 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+[package]
+name = "one-way-in"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.101"
+license = "GPL-2.0-or-later"
+publish = false
+
+# The tests go through millions of ranges, tables and rounds. Overflow checks stay on.
+[profile.dev]
+opt-level = 1
