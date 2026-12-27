@@ -12,7 +12,14 @@ Beside every program that is tried another one calculates with requests of its o
 | flags set before the call: trap, direction, I/O level, nested task, alignment check, identification, and all at once | the program gets them back, but for the I/O level, which it cannot change, and the trap flag, which the kernel takes away after the exception |
 | stack pointer 0, 8, not aligned, not canonical, or in a page of the kernel | the request is carried out, the stack pointer is the same afterwards, and the page of the kernel is unchanged |
 
-That the kernel does not work with the flags of the program is only seen from the outside here: nothing goes wrong.
+The kernel also looks at its own flags, where a request begins and at the start of the handlers of the timer and of the exceptions: direction, I/O level, nested task and alignment check are never set there.
+
+Without a request:
+
+| Tried | Came out |
+|---|---|
+| two programs that only count are cut off again and again, with known values in 13 registers. One of them has direction, nested task, alignment check and identification set | registers and flags are unchanged |
+| four programs that fill registers, vector registers, their memory and the buffer in the kernel, one after the other, then a new one that looks | everything is 0 or as after a reset, also the buffer in the kernel |
 
 ## Requests in the shared page
 
@@ -123,7 +130,7 @@ Through the call gate the flag comes along into the kernel. The first exception 
 
 ## Forbidden
 
-84 acts, 50 with an instruction and 34 with an address, each once with `SWAPGS` and once without it.
+88 acts, 54 with an instruction and 34 with an address, each once with `SWAPGS` and once without it.
 
 | Tried | Came out |
 |---|---|
@@ -132,6 +139,9 @@ Through the call gate the flag comes along into the kernel. The first exception 
 | `CLAC`, `STAC`, `WRGSBASE`, `SYSENTER`, `UD2` | invalid opcode |
 | `IRETQ`, a far jump, `MOV DS`, `MOV SS` with a selector of the kernel | general protection fault that names the selector |
 | `INT n` for a page fault, a debug exception, a breakpoint, the timer, a gate that does not exist | general protection fault that names the gate, not the exception |
+| `INT n` with all 256 numbers, beside the 88 | one is the way in, the other 255 end like that |
+| far `CALL` through the call gate, while the kernel has closed it because of `SWAPGS` | general protection fault that names the selector |
+| a program whose way in is `UD2` or a page fault causes the same exception at another place, or the other one | the exception, not a request |
 | `INT1` | debug exception. This gate cannot be closed to programs |
 | a division by 0, with ordinary and with vector registers | division error, vector exception |
 | read, write, execute: address 0, code of the kernel, a page of another program, both also through the direct map, the pages between code and constants and around the stack | page fault with that address |
@@ -148,3 +158,4 @@ QEMU without KVM lets a program execute `INVD` and `WBINVD`, and has no exceptio
 - Setting the segment registers to 0 at a switch changed them for a program that was only cut off. They are kept for each program now.
 - An `NMI`, a double fault or a machine check while a program runs would have ended the program as if it had caused it. Now it ends the machine.
 - `UD2` as a request is far slower than the other ways with KVM, by a factor of about 50 to 100, and not without KVM. It fits what [cpu-rules.md](cpu-rules.md#in-a-virtual-machine-kvm-on-amd) says: KVM takes every invalid opcode itself. The page fault does not show this.
+- Two tries were only right if the timer came at a good moment. In one, a program had to be through within 20 ms beside others. In the other, a program could be cut off between writing the length and its request, and then the other one changed it too early. Seen without KVM on a busy machine, and the first one once with KVM. With 0.4 of a CPU the first one failed 3 of 3 times before, and 0 of 5 after the change.
