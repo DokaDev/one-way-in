@@ -6,7 +6,7 @@ use crate::measured::{Job, Work};
 
 use super::{Rows, Task};
 
-/// `UD2` is not among them: KVM takes every invalid opcode itself, so it leaves the virtual machine.
+/// Without `UD2`, which leaves the virtual machine: KVM takes every invalid opcode itself.
 pub const WAYS: [Way; 5] = [
     Way::Interrupt,
     Way::SyscallSysret,
@@ -42,11 +42,26 @@ pub fn all(rows: &mut Rows) {
                 Work::Request,
                 way,
                 swaps,
-                "the request for nothing, as the kernel carries it out",
+                WHAT,
             );
         }
+        // Next to the others it shows what a way in takes that leaves the machine.
+        let job = Job {
+            work: Work::Request,
+            rounds: 1,
+            size: 1,
+            tries: 1000,
+        };
+        let way = Way::UndefinedInstruction;
+        let task = Task {
+            swaps,
+            ..Task::new(way, job)
+        };
+        rows.row(format_args!("call way={way} gs={gs}"), &task, WHAT);
     }
 }
+
+const WHAT: &str = "the request for nothing, as the kernel carries it out";
 
 /// Each one alone, and many in a row.
 fn both(

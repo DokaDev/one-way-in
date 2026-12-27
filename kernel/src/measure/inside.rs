@@ -6,7 +6,7 @@
 //! other, both would be the same, and the parts together would be the difference between the two
 //! entries. `PART` lines have both, `SUM` lines all parts of a way together. They are differences
 //! between the medians of the rows, each from the fastest of three passes over all rows. What does not
-//! add up is not made to.
+//! add up is not made to. There is a sum only for `SYSCALL`.
 
 use crate::agreed::Instruction;
 use crate::entries::Way;
@@ -138,11 +138,15 @@ fn parts(rows: &mut Rows, seen: &Seen, list: &[Part]) {
             part.name, part.of_kernel
         );
     }
-    let [next_to_least, in_whole] = sums;
-    println!(
-        "SUM way={way} least={least} whole={whole} difference={} parts_next_to_least={next_to_least} parts_in_whole={in_whole}",
-        whole - least
-    );
+    // An entry from a gate has two speeds, further apart than any part takes: tries of the same code change
+    // between them. A sum of such differences would say nothing.
+    if way == Way::SyscallSysret {
+        let [next_to_least, in_whole] = sums;
+        println!(
+            "SUM way={way} least={least} whole={whole} difference={} parts_next_to_least={next_to_least} parts_in_whole={in_whole}",
+            whole - least
+        );
+    }
     // The one that is put together here has to be as long as the one that is not.
     let name = format_args!("inside way={way} parts=of_kernel");
     let own = seen.fastest(way, None);

@@ -81,7 +81,7 @@ pub fn all(protections: Protections) -> [u64; 2] {
         (cfg!(feature = "measure-giving-up"), giving_up::all),
         (cfg!(feature = "measure-buffers"), buffers::all),
     ];
-    // The exit of the others is only worth something if one that leaves the machine is seen.
+    // `exit=no` is only worth something if work that leaves the machine is seen to do so.
     let job = Job {
         work: Work::Cpuid,
         rounds: 1,
@@ -92,7 +92,8 @@ pub fn all(protections: Protections) -> [u64; 2] {
     let name = format_args!("control way=none");
     if let Some(times) = rows.row(name, &task, "cpuid") {
         let exit = rows.exit_of(&times, job);
-        rows.check(name, "leaves the machine", u64::from(exit == "no"), 0);
+        let seen = matches!(exit, "yes" | "none");
+        rows.check(name, "leaves the machine", u64::from(seen), 1);
     }
     let one_alone = parts.iter().any(|(chosen, _)| *chosen);
     for (chosen, part) in parts {
@@ -496,7 +497,8 @@ impl Rows {
         }
     }
 
-    /// Two times, with what they are, that say the same.
+    /// Two times, with what they are, that say the same. In a row, one is the mean of the tries and the
+    /// other the shortest of three goes, so a part of the ratio is that difference.
     fn same(&mut self, name: fmt::Arguments, at_once: u64, times: [(&str, Ns); 2]) {
         let [(first, one), (second, two)] = times;
         let (less, more) = (one.0.min(two.0), one.0.max(two.0));
