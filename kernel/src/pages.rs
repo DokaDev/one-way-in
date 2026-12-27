@@ -4,7 +4,7 @@
 
 use core::sync::atomic::Ordering::Relaxed;
 
-use crate::agreed::{SHARED, STACK_BOTTOM, STACK_TOP};
+use crate::agreed::{ASK, SHARED, STACK_BOTTOM, STACK_TOP};
 use crate::image;
 use crate::memory::{self, Page};
 
@@ -31,6 +31,8 @@ pub struct Pages {
     number: usize,
     used: usize,
     top: &'static Page,
+    /// The page at `SHARED`.
+    pub shared: &'static Page,
 }
 
 impl Pages {
@@ -38,12 +40,15 @@ impl Pages {
     ///
     /// The CPU does not use the pages of this number any more.
     pub fn new(number: usize, from: u64) -> Self {
+        let [top, shared] = [0, 1].map(|page| &PAGES[number][page]);
         let mut pages = Pages {
             number,
-            used: 1,
-            top: &PAGES[number][0],
+            used: 2,
+            top,
+            shared,
         };
-        clear(pages.top);
+        clear(top);
+        clear(shared);
         for (index, own) in pages.top.0.iter().enumerate().skip(UPPER_HALF) {
             // SAFETY: an entry of the highest table that the loader made.
             let entry = unsafe { memory::entry((from & ADDRESS) + index as u64 * 8) };
@@ -63,7 +68,7 @@ impl Pages {
     fn load(&mut self) {
         for segment in image::segments() {
             assert!(
-                segment.address.is_multiple_of(PAGE) && segment.address + segment.size < SHARED,
+                segment.address.is_multiple_of(PAGE) && segment.address + segment.size < ASK,
                 "a program at other addresses than agreed"
             );
             for offset in (0..segment.size).step_by(PAGE as usize) {
@@ -83,8 +88,7 @@ impl Pages {
                 );
             }
         }
-        let shared = self.take();
-        self.map(SHARED, shared, true, false);
+        self.map(SHARED, self.shared, true, false);
         for address in (STACK_BOTTOM..STACK_TOP).step_by(PAGE as usize) {
             let page = self.take();
             self.map(address, page, true, false);

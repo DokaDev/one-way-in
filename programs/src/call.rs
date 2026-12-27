@@ -3,7 +3,7 @@
 
 use core::arch::asm;
 
-use crate::agreed::{Instruction, VECTOR};
+use crate::agreed::{ASK, Instruction, VECTOR};
 use crate::numbers::{ARGUMENTS, Request};
 
 /// All requests of a program go in with the same instruction.
@@ -49,6 +49,10 @@ impl Calls {
             Instruction::Interrupt => {
                 call!(number, arguments, "int {vector}", vector = VECTOR)
             }
+            Instruction::Syscall => call!(number, arguments, "syscall"),
+            Instruction::Gate => call!(number, arguments, "call fword ptr [rip + GATE_ADDRESS]"),
+            Instruction::Undefined => call!(number, arguments, "ud2"),
+            Instruction::Access => call!(number, arguments, "test [{ask}], al", ask = ASK),
         }
     }
 

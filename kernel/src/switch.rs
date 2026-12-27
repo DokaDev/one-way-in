@@ -4,6 +4,7 @@
 use core::arch::naked_asm;
 
 use crate::agreed::STACK_TOP;
+use crate::entries::into_program;
 use crate::segments;
 use crate::stacks::Stack;
 
@@ -65,21 +66,4 @@ pub unsafe fn first(stack: Stack, entry: u64, arguments: [u64; 3]) -> u64 {
     // SAFETY: the words lie inside the stack, and the caller answers for the rest.
     unsafe { (start as *mut [u64; FIRST]).write(words) };
     start
-}
-
-/// `switch` has loaded the preserved registers with 0.
-#[unsafe(naked)]
-extern "C" fn into_program() {
-    naked_asm!(
-        "pop rdi",
-        "pop rsi",
-        "pop rdx",
-        "xor eax, eax",
-        "xor ecx, ecx",
-        "xor r8d, r8d",
-        "xor r9d, r9d",
-        "xor r10d, r10d",
-        "xor r11d, r11d",
-        "iretq",
-    )
 }

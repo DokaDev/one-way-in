@@ -6,9 +6,11 @@
 #[allow(dead_code)]
 mod agreed;
 mod call;
+mod forbidden;
 #[path = "../../src/numbers.rs"]
 #[allow(dead_code)]
 mod numbers;
+mod registers;
 
 use core::arch::asm;
 use core::panic::PanicInfo;
@@ -19,10 +21,15 @@ use numbers::Request;
 
 /// The kernel sets the stack pointer as after a call.
 #[unsafe(no_mangle)]
-extern "C" fn _start(program: u64, instruction: u64, _argument: u64) -> ! {
+extern "C" fn _start(program: u64, instruction: u64, argument: u64) -> ! {
     let calls = Calls(Instruction::from_number(instruction).expect("an instruction"));
     let result = match Program::from_number(program).expect("a program") {
         Program::Nothing => nothing(calls),
+        Program::Work => work(calls, argument),
+        Program::Registers => registers::all(calls, argument),
+        Program::Flags => registers::flags(calls, argument),
+        Program::StackPointer => registers::stack_pointer(calls, argument),
+        Program::Forbidden => forbidden::act(argument),
     };
     calls.end(result)
 }
@@ -32,6 +39,18 @@ fn nothing(calls: Calls) -> u64 {
         0 => FINISHED,
         _ => 0,
     }
+}
+
+/// The kernel does the same calculation, without the requests.
+fn work(calls: Calls, steps: u64) -> u64 {
+    let mut value = 0;
+    for step in 0..steps {
+        value = calls.request(Request::Sum, [value, value, value, value, value, step + 3]);
+        if step % 64 == 0 {
+            calls.request(Request::GiveUp, [0; 6]);
+        }
+    }
+    value
 }
 
 /// Not allowed to a program, so the kernel ends it and says where.

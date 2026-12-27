@@ -7,16 +7,22 @@ use core::arch::{asm, global_asm};
 use core::ops::Range;
 use core::sync::atomic::{AtomicU64, Ordering::Relaxed};
 
-use crate::entries::clear_alignment_check;
+use crate::entries::{self, SWAPS, clear_alignment_check, swap_if_from_program};
 use crate::machine;
 use crate::segments::{self, Table};
 use crate::stacks::Stack;
 use crate::turns::{self, End, Exception};
 
+/// In the flags.
+const TRAP: u64 = 1 << 8;
+
 /// Of the exceptions.
 const COUNT: usize = 32;
+const DEBUG: u64 = 1;
+const NMI: u64 = 2;
+pub const UNDEFINED: u64 = 6;
 pub const DOUBLE_FAULT: u64 = 8;
-#[cfg(feature = "page-fault")]
+const MACHINE_CHECK: u64 = 18;
 pub const PAGE_FAULT: u64 = 14;
 
 /// Two words for each vector. One without a gate ends in a general protection fault, and the error
@@ -63,6 +69,7 @@ global_asm!(
     r#"
     .pushsection .text.exception_entries, "ax", @progbits
     .balign 16
+.global exception_entries
 exception_entries:
     .irp vector, 0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31
     .balign 16
@@ -76,6 +83,7 @@ exception_entries:
 2:
     "#,
     clear_alignment_check!(),
+    swap_if_from_program!("24"),
     r#"
     push rax
     push rcx
@@ -96,12 +104,32 @@ exception_entries:
     mov rsi, cr2
     cld
     call {exception}
-    ud2
+    pop r15
+    pop r14
+    pop r13
+    pop r12
+    pop r11
+    pop r10
+    pop r9
+    pop r8
+    pop rdi
+    pop rsi
+    pop rbp
+    pop rbx
+    pop rdx
+    pop rcx
+    pop rax
+    add rsp, 16
+    "#,
+    swap_if_from_program!("8"),
+    r#"
+    iretq
     .popsection
     "#,
     // 8, 10 to 14, 17, 21, 29, 30.
     with_error_code = const 0x6022_7d00_u32,
     exception = sym exception,
+    swaps = sym SWAPS,
 );
 
 unsafe extern "C" {
@@ -110,10 +138,11 @@ unsafe extern "C" {
 
 pub fn start() {
     for vector in 0..COUNT as u64 {
-        let stack = if vector == DOUBLE_FAULT {
-            segments::DOUBLE_FAULT_STACK
-        } else {
-            0
+        let stack = match vector {
+            DOUBLE_FAULT => segments::DOUBLE_FAULT_STACK,
+            DEBUG => segments::DEBUG_STACK,
+            NMI | MACHINE_CHECK => segments::NMI_STACK,
+            _ => 0,
         };
         let entry = &raw const exception_entries as u64 + vector * 16;
         set_gate(vector, entry, stack, 0);
@@ -158,10 +187,24 @@ pub fn expect(vector: u64, addresses: Range<u64>) {
     EXPECTED[0].store(vector, Relaxed);
 }
 
-/// Called by the entries.
-extern "C" fn exception(frame: &Frame, cr2: u64) -> ! {
+/// Called by the entries. Returns to go on with what is in the frame then.
+extern "C" fn exception(frame: &mut Frame, cr2: u64) {
     // The other bits of a selector in the frame say which segment it was.
-    if frame.cs & 3 == 3 {
+    let from_program = frame.cs & 3 == 3;
+    if frame.vector == DEBUG && take_single_step() {
+        if from_program {
+            // It has set the flag itself, and that is not forbidden.
+            frame.rflags &= !TRAP;
+            turns::traced(frame.rip);
+            return;
+        }
+        if let Some(rip) = entries::after_trap(frame.rip) {
+            frame.rflags &= !TRAP;
+            frame.rip = rip;
+            return;
+        }
+    }
+    if from_program {
         turns::end(End::Stopped(Exception {
             vector: frame.vector,
             error_code: frame.error_code,
@@ -192,4 +235,18 @@ extern "C" fn exception(frame: &Frame, cr2: u64) -> ! {
     } else {
         machine::FAILURE
     })
+}
+
+/// Whether the trap flag has led to this debug exception. `INT1` of a program does it too, and its gate
+/// cannot be closed to programs.
+fn take_single_step() -> bool {
+    const SINGLE_STEP: u64 = 1 << 14;
+    /// What the register holds if there was nothing.
+    const NONE: u64 = 0xffff_0ff0;
+    let status: u64;
+    // SAFETY: the register only says what has happened, and the CPU never clears it.
+    unsafe {
+        asm!("mov {}, dr6", "mov dr6, {}", out(reg) status, in(reg) NONE, options(nomem, nostack, preserves_flags));
+    }
+    status & SINGLE_STEP != 0
 }

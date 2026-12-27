@@ -5,11 +5,13 @@
 use core::array;
 use core::sync::atomic::{AtomicU64, Ordering::Relaxed};
 
-use crate::agreed::{Instruction, Program};
+use crate::agreed::Program;
 use crate::copy;
 use crate::cpu::{self, InterruptsOff, Shared};
+use crate::entries::{self, Way};
 use crate::image;
 use crate::pages::{PROGRAMS, Pages};
+use crate::requests;
 use crate::segments;
 use crate::stacks::Stack;
 use crate::switch;
@@ -22,7 +24,7 @@ const TURN_US: u64 = 1000;
 #[derive(Clone, Copy)]
 pub struct Start {
     pub program: Program,
-    pub instruction: Instruction,
+    pub way: Way,
     pub argument: u64,
 }
 
@@ -49,20 +51,43 @@ pub struct Exception {
 pub struct Ran {
     /// In the order of the numbers. `None` where no program was started.
     pub ends: [Option<End>; PROGRAMS],
-    /// How often a program was cut off for another one.
+    pub counts: Counts,
+}
+
+#[derive(Clone, Copy)]
+pub struct Counts {
+    /// How often a program was cut off for another one, and how often of these inside the kernel.
     pub cuts: u64,
+    pub cuts_in_kernel: u64,
+    /// How often its own trap flag led each program to a debug exception, and where the last one was.
+    pub traps: [(u64, u64); PROGRAMS],
+}
+
+const NONE: Counts = Counts {
+    cuts: 0,
+    cuts_in_kernel: 0,
+    traps: [(0, 0); PROGRAMS],
+};
+
+#[derive(Clone, Copy)]
+struct Running {
+    way: Way,
+    /// The segment registers, while it does not have the CPU.
+    segments: u64,
+    /// If it has ended.
+    end: Option<End>,
 }
 
 struct Now {
-    /// `None`: the number is free. Otherwise the program, and how it ended if it has.
-    programs: [Option<(Program, Option<End>)>; PROGRAMS],
+    /// `None`: the number is free.
+    programs: [Option<Running>; PROGRAMS],
     /// For `CR3`. The last ones are the tables of the loader.
     page_tables: [u64; PROGRAMS + 1],
     /// `MAIN` while the main stack has the CPU.
     running: usize,
     /// When `run` ends, whatever the programs do.
     limit: u64,
-    cuts: u64,
+    counts: Counts,
 }
 
 /// The number of the main stack.
@@ -73,18 +98,22 @@ static NOW: Shared<Now> = Shared::new(Now {
     page_tables: [0; PROGRAMS + 1],
     running: MAIN,
     limit: 0,
-    cuts: 0,
+    counts: NONE,
 });
 
 /// Where each program goes on in the kernel, then where the main stack does.
 static STACK_POINTERS: [AtomicU64; PROGRAMS + 1] = [const { AtomicU64::new(0) }; PROGRAMS + 1];
 
 impl Now {
+    fn is_ready(&self, number: usize) -> bool {
+        self.programs[number].is_some_and(|program| program.end.is_none())
+    }
+
     /// The next one that has not ended, which can be the same again, or the main stack.
     fn next(&self) -> usize {
         (1..=PROGRAMS)
             .map(|distance| (self.running % PROGRAMS + distance) % PROGRAMS)
-            .find(|number| matches!(self.programs[*number], Some((_, None))))
+            .find(|number| self.is_ready(*number))
             .unwrap_or(MAIN)
     }
 
@@ -92,12 +121,14 @@ impl Now {
     fn hand_over(&mut self, to: usize) -> (*mut u64, u64) {
         let from = self.running;
         self.running = to;
-        if from != MAIN {
+        if let Some(Some(program)) = self.programs.get_mut(from) {
             vectors::save(from);
+            program.segments = segments::data();
         }
-        if to != MAIN {
+        if let Some(Some(program)) = self.programs.get(to) {
+            entries::set_running(program.way, Stack::Program(to).range().end);
             vectors::load(to);
-            segments::set_stack_from_programs(Stack::Program(to).range().end);
+            segments::set_data(program.segments);
         }
         // SAFETY: the tables of all programs have the upper half of those of the loader.
         unsafe { cpu::set_page_tables(self.page_tables[to]) };
@@ -125,15 +156,20 @@ pub fn start(start: &Start) -> usize {
     let number = numbers.position(Option::is_none).expect("a free number");
     let pages = Pages::new(number, now.page_tables[MAIN]);
     now.page_tables[number] = pages.top();
-    now.programs[number] = Some((start.program, None));
+    now.programs[number] = Some(Running {
+        way: start.way,
+        segments: 0,
+        end: None,
+    });
     let arguments = [
         start.program as u64,
-        start.instruction as u64,
+        start.way.instruction() as u64,
         start.argument,
     ];
-    // SAFETY: the number was free, so nobody uses the stack and the buffer.
+    // SAFETY: the number was free, so nobody uses the stack, the buffer and the page.
     let stack_pointer = unsafe {
         copy::clear(number);
+        requests::begin(number, pages.shared);
         switch::first(Stack::Program(number), image::entry(), arguments)
     };
     STACK_POINTERS[number].store(stack_pointer, Relaxed);
@@ -148,17 +184,17 @@ pub fn run(limit_us: u64) -> Ran {
     {
         let mut now = NOW.borrow();
         now.limit = time + timer::from_us(limit_us);
-        now.cuts = 0;
+        now.counts = NONE;
     }
     timer::set(time + timer::from_us(TURN_US));
     go_on(|now| now.next());
     let mut now = NOW.borrow();
     Ran {
         ends: array::from_fn(|number| {
-            let (_, end) = now.programs[number].take()?;
-            Some(end.unwrap_or(End::TimeOver))
+            let program = now.programs[number].take()?;
+            Some(program.end.unwrap_or(End::TimeOver))
         }),
-        cuts: now.cuts,
+        counts: now.counts,
     }
 }
 
@@ -179,15 +215,24 @@ pub fn give_up() {
 pub fn end(end: End) -> ! {
     go_on(|now| {
         let running = now.running;
-        let (_, ended) = now.programs[running].as_mut().expect("a program that runs");
-        *ended = Some(end);
+        let program = now.programs[running].as_mut();
+        program.expect("a program that runs").end = Some(end);
         now.next()
     });
     unreachable!("a program that ended has the CPU")
 }
 
-/// The interrupt of the timer.
-pub extern "C" fn tick() {
+/// The trap flag of the running program has led to an exception in front of this address.
+pub fn traced(rip: u64) {
+    let mut now = NOW.borrow();
+    let running = now.running;
+    let (count, last) = &mut now.counts.traps[running];
+    *count += 1;
+    *last = rip;
+}
+
+/// The interrupt of the timer, with the code segment that it came from.
+pub extern "C" fn tick(code_segment: u64) {
     // Before the switch: the next one runs outside of this interrupt.
     timer::end_of_interrupt();
     go_on(|now| {
@@ -197,7 +242,10 @@ pub extern "C" fn tick() {
         }
         timer::set(time + timer::from_us(TURN_US));
         let next = now.next();
-        now.cuts += u64::from(next != now.running);
+        if next != now.running {
+            now.counts.cuts += 1;
+            now.counts.cuts_in_kernel += u64::from(code_segment & 3 == 0);
+        }
         next
     });
 }

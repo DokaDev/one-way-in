@@ -10,6 +10,8 @@ PHDRS
     rodata PT_LOAD FLAGS(4);
     data PT_LOAD FLAGS(6);
     double_fault_stack PT_LOAD FLAGS(6);
+    debug_stack PT_LOAD FLAGS(6);
+    nmi_stack PT_LOAD FLAGS(6);
     main_stack PT_LOAD FLAGS(6);
     program_stack_0 PT_LOAD FLAGS(6);
     program_stack_1 PT_LOAD FLAGS(6);
@@ -35,6 +37,10 @@ SECTIONS
 
     . = ALIGN(4096) + 4096;
     .double_fault_stack (NOLOAD) : { double_fault_stack_bottom = .; . += 16K; double_fault_stack_top = .; } :double_fault_stack
+    . = ALIGN(4096) + 4096;
+    .debug_stack (NOLOAD) : { debug_stack_bottom = .; . += 16K; debug_stack_top = .; } :debug_stack
+    . = ALIGN(4096) + 4096;
+    .nmi_stack (NOLOAD) : { nmi_stack_bottom = .; . += 16K; nmi_stack_top = .; } :nmi_stack
     . = ALIGN(4096) + 4096;
     .main_stack (NOLOAD) : { main_stack_bottom = .; . += 64K; main_stack_top = .; } :main_stack
     . = ALIGN(4096) + 4096;

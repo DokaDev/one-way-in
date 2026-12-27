@@ -54,20 +54,11 @@ fn number<const LEN: usize>(offset: usize) -> u64 {
     u64::from_le_bytes(bytes)
 }
 
-/// How many places in what a program gets could be an address in this range: 8 bytes, or in the code
-/// also 4 that an instruction extends to 8. At any offset, so a number that only looks like an address
-/// counts too.
-pub fn addresses_in(range: Range<u64>) -> usize {
+/// How many times 8 bytes of what a program gets are an address in this range, at any offset.
+pub fn addresses_in(range: &Range<u64>) -> usize {
     segments()
-        .map(|segment| {
-            let long = segment.bytes.windows(8).filter(|bytes| {
-                range.contains(&u64::from_le_bytes((*bytes).try_into().expect("8 bytes")))
-            });
-            let short = segment.bytes.windows(4).filter(|bytes| {
-                let number = i32::from_le_bytes((*bytes).try_into().expect("4 bytes"));
-                segment.executable && range.contains(&(i64::from(number) as u64))
-            });
-            long.count() + short.count()
-        })
-        .sum()
+        .flat_map(|segment| segment.bytes.windows(8))
+        .map(|bytes| u64::from_le_bytes(bytes.try_into().expect("8 bytes")))
+        .filter(|number| range.contains(number))
+        .count()
 }

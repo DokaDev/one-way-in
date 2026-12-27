@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //! What the kernel and the programs agree on beside the numbers of the requests. The kernel includes
-//! this file too. Numbers only: no address of the kernel is among them.
+//! this file too. No address of the kernel is in it.
 
 /// The page that a program shares with the kernel.
 pub const SHARED: u64 = 0x5f_0000;
@@ -8,49 +8,85 @@ pub const SHARED: u64 = 0x5f_0000;
 pub const STACK_BOTTOM: u64 = 0x5f_8000;
 pub const STACK_TOP: u64 = 0x5f_c000;
 
+/// Never mapped. An access to it can mean a request.
+pub const ASK: u64 = 0x5e_0000;
+/// The instruction that does it has to be `test [ASK], al` with this many bytes.
+pub const ASK_LENGTH: u64 = 7;
+
 /// The gate of `INT n` for programs.
 pub const VECTOR: u8 = 0x80;
+/// The call gate, as a program has to name it.
+pub const GATE: u16 = 0x40 | 3;
 
-/// The instruction with which a program makes its requests. The number is in `rax`, the arguments are
-/// in `rdi`, `rsi`, `rdx`, `r10`, `r8` and `r9`, the answer comes in `rax`. `rbx`, `rbp`, `rsp` and
-/// `r12` to `r15` stay as they are, the others are lost.
-#[derive(Clone, Copy, PartialEq, Debug)]
-#[repr(u64)]
-pub enum Instruction {
-    Interrupt = 0,
-}
-
-impl Instruction {
-    const ALL: [Self; 1] = [Self::Interrupt];
-
-    pub fn from_number(number: u64) -> Option<Self> {
-        Self::ALL.into_iter().find(|way| *way as u64 == number)
-    }
-}
-
-/// What a program does.
-#[derive(Clone, Copy, PartialEq, Debug)]
-#[repr(u64)]
-pub enum Program {
-    /// One request for nothing, then the end with the number [`FINISHED`].
-    Nothing = 0,
-}
-
-impl Program {
-    const ALL: [Self; 1] = [Self::Nothing];
-
-    pub fn from_number(number: u64) -> Option<Self> {
-        Self::ALL
-            .into_iter()
-            .find(|program| *program as u64 == number)
-    }
-
-    pub fn name(self) -> &'static str {
-        match self {
-            Self::Nothing => "nothing",
+/// One of these, by its number.
+macro_rules! numbered {
+    ($(#[$doc:meta])* $name:ident { $($(#[$each:meta])* $variant:ident = $number:literal,)* }) => {
+        $(#[$doc])*
+        #[derive(Clone, Copy, PartialEq, Debug)]
+        #[repr(u64)]
+        pub enum $name {
+            $($(#[$each])* $variant = $number,)*
         }
+
+        impl $name {
+            pub const ALL: &[Self] = &[$(Self::$variant,)*];
+
+            pub fn from_number(number: u64) -> Option<Self> {
+                Self::ALL.iter().copied().find(|one| *one as u64 == number)
+            }
+        }
+    };
+}
+
+numbered! {
+    /// The instruction with which a program makes its requests. The number is in `rax`, the arguments
+    /// are in `rdi`, `rsi`, `rdx`, `r10`, `r8` and `r9`, the answer comes in `rax`. `rbx`, `rbp`,
+    /// `rsp` and `r12` to `r15` stay as they are, the others are lost.
+    Instruction {
+        /// `INT n`.
+        Interrupt = 0,
+        Syscall = 1,
+        /// A far `CALL` through the call gate.
+        Gate = 2,
+        /// `UD2`, which is not allowed. The program has to have said before that it means a request.
+        Undefined = 3,
+        /// An access to [`ASK`]. This too the program has to have said before.
+        Access = 4,
     }
 }
 
-/// The argument of the last request of a program that has nothing else to say.
+numbered! {
+    /// What a program does. The argument that it is started with is in brackets.
+    Program {
+        /// One request for nothing.
+        Nothing = 0,
+        /// Calculates, every step with a request, and ends with the result. (How many steps.)
+        Work = 1,
+        /// Requests with known values in all registers. (From bit 8 on for how long, in steps of the
+        /// time stamp counter, and below a number that makes the values different.)
+        Registers = 2,
+        /// Requests with these flags set. (The flags.)
+        Flags = 3,
+        /// Requests with this stack pointer. (The stack pointer.)
+        StackPointer = 4,
+        /// Something that it must not. (Which [`Forbidden`].)
+        Forbidden = 5,
+    }
+}
+
+numbered! {
+    Forbidden {
+        Sysenter = 0,
+    }
+}
+
+/// The lowest 32 bits of the number with which a program ends say what came out. The others are a
+/// count that is only printed.
 pub const FINISHED: u64 = 1;
+/// Above this bit, one bit for each register that was wrong, in the order of [`REGISTERS`].
+pub const WRONG: u32 = 8;
+
+pub const REGISTERS: [&str; 20] = [
+    "rax", "rbx", "rcx", "rdx", "rsi", "rdi", "rbp", "r8", "r9", "r10", "r11", "r12", "r13", "r14",
+    "r15", "rsp", "rflags", "vectors", "segments", "gs_base",
+];

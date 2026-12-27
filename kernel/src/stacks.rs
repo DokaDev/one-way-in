@@ -13,6 +13,10 @@ unsafe extern "C" {
     /// Set by link.ld, as the names below. Only the addresses mean something.
     static double_fault_stack_bottom: u8;
     static double_fault_stack_top: u8;
+    static debug_stack_bottom: u8;
+    static debug_stack_top: u8;
+    static nmi_stack_bottom: u8;
+    static nmi_stack_top: u8;
     static main_stack_bottom: u8;
     static main_stack_top: u8;
     static program_stacks_bottom: u8;
@@ -23,13 +27,16 @@ unsafe extern "C" {
 pub enum Stack {
     Main,
     DoubleFault,
+    Debug,
+    /// Also for the machine check, which ends the machine.
+    Nmi,
     /// The one in the kernel, for the program with this number.
     Program(usize),
 }
 
 impl Stack {
     pub fn all() -> impl Iterator<Item = Stack> {
-        [Stack::Main, Stack::DoubleFault]
+        [Stack::Main, Stack::DoubleFault, Stack::Debug, Stack::Nmi]
             .into_iter()
             .chain((0..PROGRAMS).map(Stack::Program))
     }
@@ -41,6 +48,8 @@ impl Stack {
                 &raw const double_fault_stack_bottom as u64
                     ..&raw const double_fault_stack_top as u64
             }
+            Stack::Debug => &raw const debug_stack_bottom as u64..&raw const debug_stack_top as u64,
+            Stack::Nmi => &raw const nmi_stack_bottom as u64..&raw const nmi_stack_top as u64,
             Stack::Program(number) => {
                 let first = &raw const program_stacks_bottom as u64;
                 let bottom = first + number as u64 * (PROGRAM_STACK + GUARD);
@@ -60,6 +69,8 @@ impl fmt::Display for Stack {
         match self {
             Stack::Main => f.write_str("main"),
             Stack::DoubleFault => f.write_str("double_fault"),
+            Stack::Debug => f.write_str("debug"),
+            Stack::Nmi => f.write_str("nmi"),
             Stack::Program(number) => write!(f, "program_{number}"),
         }
     }

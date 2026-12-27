@@ -79,7 +79,7 @@ extern "C" fn main(info: *const BootInfo) -> ! {
         machine::exit(machine::FAILURE);
     }
     let kernel = info.kernel_virt_base..info.kernel_virt_base + info.kernel_size;
-    let in_programs = image::addresses_in(kernel);
+    let in_programs = image::addresses_in(&kernel);
     println!("PROGRAMS addresses_of_the_kernel={in_programs}");
     assert!(in_programs == 0, "the programs know the kernel");
     turns::begin();

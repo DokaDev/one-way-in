@@ -12,22 +12,31 @@ use crate::stacks::Stack;
 /// order, and one place before them that is for 32-bit code. Here it is empty.
 pub const CODE: u16 = 0x08;
 const DATA: u16 = 0x10;
+pub const SYSRET_BASE: u16 = 0x18 | 3;
 /// With the lowest two bits set, as a program has them in its registers.
 pub const PROGRAM_DATA: u16 = 0x20 | 3;
 pub const PROGRAM_CODE: u16 = 0x28 | 3;
 const TASK: u16 = 0x30;
 
-/// Number of the stack that only the double fault uses.
-pub const DOUBLE_FAULT_STACK: u8 = 1;
+/// Of the call gate. Programs name it with the lowest two bits set.
+const CALL_GATE: u16 = 0x40;
 
-/// The task state segment takes two places.
-static SEGMENTS: [AtomicU64; 8] = [
+/// Numbers of the stacks in the task state segment, for the exceptions that can come while the CPU is
+/// on no stack of the kernel.
+pub const DOUBLE_FAULT_STACK: u8 = 1;
+pub const DEBUG_STACK: u8 = 2;
+pub const NMI_STACK: u8 = 3;
+
+/// The task state segment and the call gate take two places each.
+static SEGMENTS: [AtomicU64; 10] = [
     AtomicU64::new(0),
     AtomicU64::new(0x00af_9b00_0000_ffff),
     AtomicU64::new(0x00cf_9300_0000_ffff),
     AtomicU64::new(0),
     AtomicU64::new(0x00cf_f300_0000_ffff),
     AtomicU64::new(0x00af_fb00_0000_ffff),
+    AtomicU64::new(0),
+    AtomicU64::new(0),
     AtomicU64::new(0),
     AtomicU64::new(0),
 ];
@@ -52,7 +61,13 @@ impl Table {
 }
 
 pub fn start() {
-    set_stack(0x24, DOUBLE_FAULT_STACK - 1, Stack::DoubleFault.range().end);
+    for (number, stack) in [
+        (DOUBLE_FAULT_STACK, Stack::DoubleFault),
+        (DEBUG_STACK, Stack::Debug),
+        (NMI_STACK, Stack::Nmi),
+    ] {
+        set_stack(0x24, number - 1, stack.range().end);
+    }
     // There is no table of allowed ports: it would start behind the end of the segment.
     let size = size_of_val(&TASK_STATE) as u32;
     TASK_STATE[25].store(size << 16, Relaxed);
@@ -89,6 +104,62 @@ pub fn start() {
             data = in(reg) u32::from(DATA),
             none = in(reg) 0_u32,
             task = in(reg) u32::from(TASK),
+        );
+    }
+}
+
+/// Programs get into the kernel at `entry` with a far call, or no longer.
+pub fn set_call_gate(entry: Option<extern "C" fn()>) {
+    let (low, high) = entry.map_or((0, 0), |entry| {
+        let entry = entry as usize as u64;
+        // Present, for programs, type 12. It has no number of a stack, as a gate for interrupts can.
+        let low =
+            entry & 0xffff | u64::from(CODE) << 16 | 0xec << 40 | (entry >> 16 & 0xffff) << 48;
+        (low, entry >> 32)
+    });
+    let place = usize::from(CALL_GATE) / 8;
+    SEGMENTS[place].store(low, Relaxed);
+    SEGMENTS[place + 1].store(high, Relaxed);
+}
+
+/// `ds`, `es`, `fs`, `gs`, 16 bits each. In 64-bit mode they have no meaning, but a program can put
+/// something there, and another one could read it.
+pub fn data() -> u64 {
+    let (ds, es, fs, gs): (u32, u32, u32, u32);
+    // SAFETY: only reads them.
+    unsafe {
+        asm!(
+            "mov {:e}, ds", "mov {:e}, es", "mov {:e}, fs", "mov {:e}, gs",
+            out(reg) ds, out(reg) es, out(reg) fs, out(reg) gs,
+            options(nomem, nostack, preserves_flags),
+        );
+    }
+    [gs, fs, es, ds]
+        .iter()
+        .fold(0, |all, one| all << 16 | u64::from(*one))
+}
+
+/// Loads what `data` has returned, or 0. Interrupts are off.
+pub fn set_data(segments: u64) {
+    // Loading them takes longer than looking, and in most cases it is 0 on both sides.
+    if segments == data() {
+        return;
+    }
+    // SAFETY: a program had loaded them, so the kernel can. It does not use them.
+    unsafe {
+        asm!(
+            "mov ds, {all:e}",
+            "shr {all}, 16",
+            "mov es, {all:e}",
+            "shr {all}, 16",
+            "mov fs, {all:e}",
+            "shr {all}, 16",
+            // This changes the base too, which must not be that of the kernel then.
+            "swapgs",
+            "mov gs, {all:e}",
+            "swapgs",
+            all = inout(reg) segments => _,
+            options(nomem, nostack),
         );
     }
 }
