@@ -6,43 +6,42 @@ mod forbidden;
 mod registers;
 
 use core::fmt;
+use core::sync::atomic::{AtomicU64, Ordering::Relaxed};
 
 use one_way_in::numbers::REFUSED;
 
 use crate::agreed::{FINISHED, Program};
+use crate::cpu::Protections;
 use crate::entries::{self, Way};
-use crate::exceptions;
 use crate::turns::{self, End, Ran, Start};
 
 /// Long enough for every try that ends by itself.
 const LIMIT_US: u64 = 5_000_000;
 
+/// How many lines there are, and how many of them say what was expected.
+static TRIES: [AtomicU64; 2] = [const { AtomicU64::new(0) }; 2];
+
 /// Returns the number of tries, and how many came out as expected.
-pub fn all() -> (usize, usize) {
-    let mut tries = 0;
-    let mut as_expected = 0;
-    let mut count = |result: bool| {
-        tries += 1;
-        as_expected += usize::from(result);
-    };
+pub fn all(protections: Protections) -> [u64; 2] {
     for swaps in [false, true] {
         entries::set_swaps(swaps);
         let gs = if swaps { "swapped" } else { "unused" };
         for way in Way::ALL.into_iter().filter(|way| !swaps || way.can_swap()) {
-            count(nothing(way, gs));
-            count(registers::known(way, gs));
-            count(registers::flags(way, gs));
-            count(registers::stack_pointers(way, gs));
+            nothing(way, gs);
+            registers::known(way, gs);
+            registers::flags(way, gs);
+            registers::stack_pointers(way, gs);
         }
+        forbidden::all(gs, protections);
     }
     entries::set_swaps(false);
-    count(forbidden::all());
-    (tries, as_expected)
+    TRIES.each_ref().map(|count| count.load(Relaxed))
 }
 
-fn report(name: fmt::Arguments, expected: &str, came_out: &str, numbers: fmt::Arguments) -> bool {
+fn report(name: fmt::Arguments, expected: &str, came_out: &str, numbers: fmt::Arguments) {
     println!("TRY {name} expected={expected} came_out={came_out} | {numbers}");
-    expected == came_out
+    TRIES[0].fetch_add(1, Relaxed);
+    TRIES[1].fetch_add(u64::from(expected == came_out), Relaxed);
 }
 
 /// Something short, to compare it.
@@ -77,16 +76,16 @@ impl fmt::Write for Text {
 }
 
 /// Starts this program, and one beside it that works. Both use the same way.
-fn beside_work(program: Program, way: Way, argument: u64) -> (End, Ran) {
-    let start = |program, argument| {
+fn beside_work(program: Program, way: Way, arguments: [u64; 2]) -> (End, Ran) {
+    let start = |program, arguments| {
         turns::start(&Start {
             program,
             way,
-            argument,
+            arguments,
         })
     };
-    let number = start(program, argument);
-    let work = start(Program::Work, STEPS);
+    let number = start(program, arguments);
+    let work = start(Program::Work, [STEPS, 0]);
     let ran = turns::run(LIMIT_US);
     let end = ran.ends[number].expect("was started");
     let right = ran.ends[work] == Some(End::Asked(result_of_work(STEPS)));
@@ -109,22 +108,15 @@ impl fmt::Display for End {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         match self {
             End::Asked(number) => write!(f, "asked:{number:#x}"),
-            End::Stopped(exception) => write!(
-                f,
-                "{}:{:#x} address={:#x} rip={:#x}",
-                exceptions::NAMES[exception.vector as usize],
-                exception.error_code,
-                exception.address,
-                exception.rip
-            ),
+            End::Stopped(exception) => exception.fmt(f),
             End::TimeOver => f.write_str("time_over"),
         }
     }
 }
 
 /// One request for nothing, then the end.
-fn nothing(way: Way, gs: &str) -> bool {
-    let (end, _) = beside_work(Program::Nothing, way, 0);
+fn nothing(way: Way, gs: &str) {
+    let (end, _) = beside_work(Program::Nothing, way, [0; 2]);
     let came_out = match end {
         End::Asked(FINISHED) => "finished",
         _ => "something_else",
@@ -134,5 +126,5 @@ fn nothing(way: Way, gs: &str) -> bool {
         "finished",
         came_out,
         format_args!("end={end}"),
-    )
+    );
 }

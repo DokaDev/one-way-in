@@ -15,6 +15,10 @@ const PAGE: u64 = 4096;
 /// Enough for 4 tables, the shared page, the stack, code and constants, and more than 64 KiB of data.
 const EACH: usize = 64;
 
+/// The first two of them.
+const TOP: usize = 0;
+const SHARED_PAGE: usize = 1;
+
 static PAGES: [[Page; EACH]; PROGRAMS] = [const { [const { Page::empty() }; EACH] }; PROGRAMS];
 
 // Bits of an entry.
@@ -40,7 +44,7 @@ impl Pages {
     ///
     /// The CPU does not use the pages of this number any more.
     pub fn new(number: usize, from: u64) -> Self {
-        let [top, shared] = [0, 1].map(|page| &PAGES[number][page]);
+        let [top, shared] = [TOP, SHARED_PAGE].map(|page| &PAGES[number][page]);
         let mut pages = Pages {
             number,
             used: 2,
@@ -124,6 +128,12 @@ impl Pages {
             Relaxed,
         );
     }
+}
+
+/// Where the kernel has the shared page of the program with this number: a page that belongs to a
+/// program, at an address of the kernel.
+pub fn shared_in_kernel(number: usize) -> &'static Page {
+    &PAGES[number][SHARED_PAGE]
 }
 
 /// Offset of the entry in a table of this level. The lowest is 0.

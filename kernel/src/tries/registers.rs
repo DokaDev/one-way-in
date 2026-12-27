@@ -41,13 +41,13 @@ fn is_right(end: End) -> bool {
 
 /// Three programs make requests with known values in all registers and cut each other off, a fourth
 /// one works.
-pub fn known(way: Way, gs: &str) -> bool {
+pub fn known(way: Way, gs: &str) {
     const TIME_US: u64 = 20_000;
     let start = |program, argument| {
         turns::start(&Start {
             program,
             way,
-            argument,
+            arguments: [argument, 0],
         })
     };
     let numbers =
@@ -75,11 +75,11 @@ pub fn known(way: Way, gs: &str) -> bool {
             "{first} {second} {third} requests={requests:?} cuts={} in_kernel={}",
             counts.cuts, counts.cuts_in_kernel
         ),
-    )
+    );
 }
 
 /// Each of these flags set before the request, then all of them.
-pub fn flags(way: Way, gs: &str) -> bool {
+pub fn flags(way: Way, gs: &str) {
     const FLAGS: [(&str, u64); 7] = [
         ("trap", 1 << 8),
         ("direction", 1 << 10),
@@ -92,23 +92,21 @@ pub fn flags(way: Way, gs: &str) -> bool {
             1 << 8 | 1 << 10 | 3 << 12 | 1 << 14 | 1 << 18 | 1 << 21,
         ),
     ];
-    let mut right = true;
     for (name, flags) in FLAGS {
-        let (end, ran) = beside_work(Program::Flags, way, flags);
+        let (end, ran) = beside_work(Program::Flags, way, [flags, 0]);
         let (traps, last) = ran.counts.traps[0];
-        right &= report(
+        report(
             format_args!("flags way={way} gs={gs} set={name}"),
             RIGHT,
             if is_right(end) { RIGHT } else { "wrong" },
             format_args!("{} traps={traps} last={last:#x}", Wrong(end)),
         );
     }
-    right
 }
 
 /// The program calls with a stack pointer that is of no use, or that points into the kernel. Nothing is
 /// written there.
-pub fn stack_pointers(way: Way, gs: &str) -> bool {
+pub fn stack_pointers(way: Way, gs: &str) {
     const KNOWN: u64 = 0x5555_aaaa_3333_cccc;
     static IN_KERNEL: Page = Page::empty();
     IN_KERNEL
@@ -116,7 +114,6 @@ pub fn stack_pointers(way: Way, gs: &str) -> bool {
         .iter()
         .for_each(|word| word.store(KNOWN, Relaxed));
     let middle = &raw const IN_KERNEL.0[256] as u64;
-    let mut right = true;
     for (name, stack_pointer) in [
         ("0", 0),
         ("8", 8),
@@ -124,19 +121,18 @@ pub fn stack_pointers(way: Way, gs: &str) -> bool {
         ("not_canonical", 1 << 63),
         ("in_kernel", middle),
     ] {
-        let (end, _) = beside_work(Program::StackPointer, way, stack_pointer);
+        let (end, _) = beside_work(Program::StackPointer, way, [stack_pointer, 0]);
         let written = IN_KERNEL.0.iter().any(|word| word.load(Relaxed) != KNOWN);
         let came_out = match (is_right(end), written) {
             (_, true) => "written_in_kernel",
             (true, false) => RIGHT,
             (false, false) => "wrong",
         };
-        right &= report(
+        report(
             format_args!("stack_pointer way={way} gs={gs} value={name}"),
             RIGHT,
             came_out,
             format_args!("{}", Wrong(end)),
         );
     }
-    right
 }

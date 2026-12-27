@@ -21,7 +21,7 @@ use numbers::Request;
 
 /// The kernel sets the stack pointer as after a call.
 #[unsafe(no_mangle)]
-extern "C" fn _start(program: u64, instruction: u64, argument: u64) -> ! {
+extern "C" fn _start(program: u64, instruction: u64, argument: u64, address: u64) -> ! {
     let calls = Calls(Instruction::from_number(instruction).expect("an instruction"));
     let result = match Program::from_number(program).expect("a program") {
         Program::Nothing => nothing(calls),
@@ -29,7 +29,7 @@ extern "C" fn _start(program: u64, instruction: u64, argument: u64) -> ! {
         Program::Registers => registers::all(calls, argument),
         Program::Flags => registers::flags(calls, argument),
         Program::StackPointer => registers::stack_pointer(calls, argument),
-        Program::Forbidden => forbidden::act(argument),
+        Program::Forbidden => forbidden::act(argument, address),
     };
     calls.end(result)
 }

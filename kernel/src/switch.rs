@@ -39,22 +39,22 @@ pub unsafe extern "C" fn switch(save: *mut u64, load: u64) {
 }
 
 /// The words on the stack of a program that has not run yet.
-const FIRST: usize = PRESERVED + 1 + 3 + 5;
+const FIRST: usize = PRESERVED + 1 + 4 + 5;
 
 /// Fills the top of a stack so that the first `switch` to it goes on in a program, at `entry` and with
 /// these arguments. All other registers are 0 there, and interrupts are on.
 ///
 /// # Safety
 /// Nobody uses the stack.
-pub unsafe fn first(stack: Stack, entry: u64, arguments: [u64; 3]) -> u64 {
+pub unsafe fn first(stack: Stack, entry: u64, arguments: [u64; 4]) -> u64 {
     const INTERRUPTS: u64 = 1 << 9;
     /// Bit 1 is always set.
     const FLAGS: u64 = INTERRUPTS | 1 << 1;
 
     let mut words = [0; FIRST];
     words[PRESERVED] = into_program as *const () as u64;
-    words[PRESERVED + 1..][..3].copy_from_slice(&arguments);
-    words[PRESERVED + 4..].copy_from_slice(&[
+    words[PRESERVED + 1..][..4].copy_from_slice(&arguments);
+    words[PRESERVED + 5..].copy_from_slice(&[
         entry,
         u64::from(segments::PROGRAM_CODE),
         FLAGS,

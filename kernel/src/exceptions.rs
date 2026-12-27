@@ -11,7 +11,7 @@ use crate::entries::{self, SWAPS, clear_alignment_check, swap_if_from_program};
 use crate::machine;
 use crate::segments::{self, Table};
 use crate::stacks::Stack;
-use crate::turns::{self, End, Exception};
+use crate::turns::{self, Exception};
 
 /// In the flags.
 const TRAP: u64 = 1 << 8;
@@ -205,12 +205,12 @@ extern "C" fn exception(frame: &mut Frame, cr2: u64) {
         }
     }
     if from_program {
-        turns::end(End::Stopped(Exception {
+        turns::stop(Exception {
             vector: frame.vector,
             error_code: frame.error_code,
             address: cr2,
             rip: frame.rip,
-        }));
+        });
     }
     println!(
         "\nEXCEPTION vector={} name={} error={:#x} cr2={cr2:#x} rip={:#x} rsp={:#x}",

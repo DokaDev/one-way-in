@@ -56,7 +56,7 @@ numbered! {
 }
 
 numbered! {
-    /// What a program does. The argument that it is started with is in brackets.
+    /// What a program does. The arguments that it is started with are in brackets.
     Program {
         /// One request for nothing.
         Nothing = 0,
@@ -69,14 +69,74 @@ numbered! {
         Flags = 3,
         /// Requests with this stack pointer. (The stack pointer.)
         StackPointer = 4,
-        /// Something that it must not. (Which [`Forbidden`].)
+        /// Something that it must not. (Which [`Forbidden`], and an address.)
         Forbidden = 5,
     }
 }
 
 numbered! {
+    /// What a program must not do.
     Forbidden {
-        Sysenter = 0,
+        /// At the address that is the second argument, as the next two.
+        Read = 0,
+        Write = 1,
+        Execute = 2,
+        /// Pushes until the stack is full.
+        OverStack = 3,
+        Hlt = 4,
+        Cli = 5,
+        Sti = 6,
+        In = 7,
+        Out = 8,
+        Rdmsr = 9,
+        Wrmsr = 10,
+        ReadCr0 = 11,
+        ReadCr3 = 12,
+        WriteCr3 = 13,
+        WriteCr4 = 14,
+        ReadCr8 = 15,
+        ReadDr7 = 16,
+        WriteDr7 = 17,
+        Lgdt = 18,
+        Lidt = 19,
+        Lldt = 20,
+        Ltr = 21,
+        Lmsw = 22,
+        Clts = 23,
+        Invlpg = 24,
+        Invd = 25,
+        Wbinvd = 26,
+        Xsetbv = 27,
+        Swapgs = 28,
+        Sysretq = 29,
+        Rdpmc = 30,
+        Sgdt = 31,
+        Sidt = 32,
+        Sldt = 33,
+        Str = 34,
+        Smsw = 35,
+        Clac = 36,
+        Stac = 37,
+        Wrgsbase = 38,
+        Sysenter = 39,
+        /// With a frame that has the code segment of the kernel.
+        IretToKernel = 40,
+        JumpToKernel = 41,
+        /// Into `ds`.
+        LoadKernelData = 42,
+        /// Into `ss`.
+        LoadKernelStack = 43,
+        /// `INT n` with the numbers of two exceptions, of the timer, and one without a gate.
+        IntPageFault = 44,
+        IntDebug = 45,
+        IntTimer = 46,
+        IntNoGate = 47,
+        Int3 = 48,
+        Int1 = 49,
+        Undefined = 50,
+        Divide = 51,
+        /// A division by 0 with vector registers, after turning that exception on.
+        VectorError = 52,
     }
 }
 

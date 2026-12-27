@@ -83,7 +83,7 @@ extern "C" fn main(info: *const BootInfo) -> ! {
     println!("PROGRAMS addresses_of_the_kernel={in_programs}");
     assert!(in_programs == 0, "the programs know the kernel");
     turns::begin();
-    let (made, as_expected) = tries::all();
+    let [made, as_expected] = tries::all(protections);
     println!(
         "KERNEL_END tries={made} as_expected={as_expected} interrupts_nobody_asked_for={}",
         timer::nobody_asked_count()

@@ -3,12 +3,14 @@
 //! keeps the main stack and has the CPU again when all have ended or the time is over.
 
 use core::array;
+use core::fmt;
 use core::sync::atomic::{AtomicU64, Ordering::Relaxed};
 
 use crate::agreed::Program;
 use crate::copy;
 use crate::cpu::{self, InterruptsOff, Shared};
 use crate::entries::{self, Way};
+use crate::exceptions;
 use crate::image;
 use crate::pages::{PROGRAMS, Pages};
 use crate::requests;
@@ -25,7 +27,7 @@ const TURN_US: u64 = 1000;
 pub struct Start {
     pub program: Program,
     pub way: Way,
-    pub argument: u64,
+    pub arguments: [u64; 2],
 }
 
 /// How a program ended.
@@ -71,11 +73,24 @@ const NONE: Counts = Counts {
 
 #[derive(Clone, Copy)]
 struct Running {
+    program: Program,
     way: Way,
     /// The segment registers, while it does not have the CPU.
     segments: u64,
     /// If it has ended.
     end: Option<End>,
+}
+
+/// With the address where a page fault was.
+impl fmt::Display for Exception {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        let name = exceptions::NAMES[self.vector as usize];
+        write!(f, "{name}:{:#x}", self.error_code)?;
+        if self.vector == exceptions::PAGE_FAULT {
+            write!(f, " address={:#x}", self.address)?;
+        }
+        write!(f, " rip={:#x}", self.rip)
+    }
 }
 
 struct Now {
@@ -157,6 +172,7 @@ pub fn start(start: &Start) -> usize {
     let pages = Pages::new(number, now.page_tables[MAIN]);
     now.page_tables[number] = pages.top();
     now.programs[number] = Some(Running {
+        program: start.program,
         way: start.way,
         segments: 0,
         end: None,
@@ -164,7 +180,8 @@ pub fn start(start: &Start) -> usize {
     let arguments = [
         start.program as u64,
         start.way.instruction() as u64,
-        start.argument,
+        start.arguments[0],
+        start.arguments[1],
     ];
     // SAFETY: the number was free, so nobody uses the stack, the buffer and the page.
     let stack_pointer = unsafe {
@@ -220,6 +237,19 @@ pub fn end(end: End) -> ! {
         now.next()
     });
     unreachable!("a program that ended has the CPU")
+}
+
+/// Of the running program, by an exception that it has caused. Says which one it was.
+pub fn stop(exception: Exception) -> ! {
+    {
+        let now = NOW.borrow();
+        let program = now.programs[now.running].expect("a program that runs");
+        println!(
+            "PROGRAM_STOPPED program={:?} | number={} {exception}",
+            program.program, now.running
+        );
+    }
+    end(End::Stopped(exception))
 }
 
 /// The trap flag of the running program has led to an exception in front of this address.

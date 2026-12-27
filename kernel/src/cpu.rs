@@ -81,6 +81,15 @@ pub unsafe fn set_page_tables(cr3: u64) {
     unsafe { asm!("mov cr3, {}", in(reg) cr3, options(nostack, preserves_flags)) };
 }
 
+/// Whether QEMU runs without KVM, so that the CPU is a program.
+pub fn is_emulated() -> bool {
+    /// This is a virtual machine, and the leaf below names it.
+    const HYPERVISOR: u32 = 1 << 31;
+    let name = __cpuid(0x4000_0000);
+    let name = [name.ebx, name.ecx, name.edx].map(u32::to_le_bytes);
+    __cpuid(1).ecx & HYPERVISOR != 0 && name.as_flattened() == b"TCGTCGTCGTCG"
+}
+
 /// Which of the protections against programs, and against mistakes of the kernel with them, are on.
 #[derive(Clone, Copy)]
 pub struct Protections {
