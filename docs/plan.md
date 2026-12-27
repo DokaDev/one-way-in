@@ -76,7 +76,8 @@ After `SYSCALL` the kernel runs with the stack pointer of the program. Interrupt
 - `NMI`: with the debug exception on a stack of its own the kernel goes through its entry and its way out one instruction at a time. At a chosen place an `NMI` is to come, so that every place has its turn. Two ways, which have to agree:
   - The debug handler builds the frame of an `NMI` for this place and jumps to the `NMI` handler. That tries what the handler decides, not the CPU.
   - A real one. Sent from the debug handler it would come in that handler, because only an `NMI` holds back others. So a first one is sent, whose handler sends the second and goes back to the debug handler without `IRETQ`. The second one waits until the `IRETQ` of the debug handler, and comes at the chosen place.
-- With `SWAPGS` the handler cannot tell from the saved code segment whether the exchange has happened yet. At how many places does a handler that believes the code segment have the wrong one?
+- With `SWAPGS` the handler cannot tell from the saved code segment whether the exchange has happened yet. At how many places does a handler that believes the code segment have the wrong one? Four other ways to find the data of the kernel are in use elsewhere: the sign of the base, a value above the stack of the handler, the stack pointer of the handler, the address of the descriptor table. Counted at the same places, each should have it wrong at none.
+- The `IRETQ` to the program can fail itself. The exception then comes in the kernel, with the code segment of the kernel and the base of the program. The kernel puts an address into the frame that is not canonical, and has to end only this program. QEMU without KVM raises this exception in the program ([cpu-rules.md](cpu-rules.md#without-kvm-what-qemu-does-differently)), so there the two runs differ.
 
 ## Checks
 
