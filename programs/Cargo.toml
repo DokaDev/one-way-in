@@ -1,0 +1,24 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# What runs outside of the kernel. Built by kernel/build.rs. Shares with the kernel the numbers of the
+# requests (src/numbers.rs of the repository) and src/agreed.rs, and depends on nothing.
+[package]
+name = "programs"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.101"
+license = "GPL-2.0-or-later"
+publish = false
+
+[[bin]]
+name = "programs"
+test = false
+bench = false
+
+[profile.release]
+strip = true
+
+[lints.clippy]
+undocumented_unsafe_blocks = "warn"
+
+# Not a member of the package in the repository root.
+[workspace]
