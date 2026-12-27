@@ -230,6 +230,8 @@ pub fn flags_often(calls: Calls, value: u64, count: u64) -> u64 {
 /// Is cut off at any place of its loop, and has to find everything unchanged.
 pub fn spin(flags: u64, time_left: u64) -> u64 {
     let given: [u64; 13] = core::array::from_fn(|register| known(3, 1, register));
+    let segments = [0x23; 4];
+    load_segments(&segments);
     let mut found = [0_u64; 15];
     // SAFETY: writes only to `found` and to the stack. Between the two `popfq` nothing depends on the
     // flags. All registers but the stack pointer are written down before and loaded again.
@@ -276,7 +278,7 @@ pub fn spin(flags: u64, time_left: u64) -> u64 {
             out("r13") _, out("r14") _, out("r15") _,
         );
     }
-    let same = found[..13] == given;
+    let same = found[..13] == given && read_segments() == segments;
     if same && found[14] & !ARITHMETIC == flags | ALWAYS {
         FINISHED
     } else {
