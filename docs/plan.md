@@ -97,4 +97,4 @@ After `SYSCALL` the kernel runs with the stack pointer of the program. Interrupt
 | from one program to another | give up the CPU, until the other one is back from its call |
 | exceptions | a page fault that the kernel answers, until the program goes on |
 
-In a virtual machine the software interrupt, `SYSCALL`, the call gate, their ways back and a page fault should not leave it. That is to be checked, not believed. Invalid opcodes, debug exceptions, alignment checks and the first `IRETQ` after an `NMI` do leave it, so `SYSENTER`, `UD2`, single steps and `NMI`s are tried but not measured.
+In a virtual machine the software interrupt, `SYSCALL`, the call gate, their ways back and a page fault should not leave it. That is to be checked, not believed. Invalid opcodes, debug exceptions, alignment checks and the first `IRETQ` after an `NMI` do leave it, so `SYSENTER`, single steps and `NMI`s are tried but not measured. `UD2` has one row, to see that the check finds a way in that leaves the virtual machine each time.
