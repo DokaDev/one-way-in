@@ -7,6 +7,7 @@ use core::arch::{asm, global_asm};
 use core::ops::Range;
 use core::sync::atomic::{AtomicU64, Ordering::Relaxed};
 
+use crate::careless;
 use crate::copy;
 use crate::entries::{self, SWAPS, clear_alignment_check, swap_if_from_program};
 use crate::machine;
@@ -24,6 +25,7 @@ const NMI: u64 = 2;
 pub const UNDEFINED: u64 = 6;
 pub const DOUBLE_FAULT: u64 = 8;
 const MACHINE_CHECK: u64 = 18;
+pub const PROTECTION: u64 = 13;
 pub const PAGE_FAULT: u64 = 14;
 
 /// Two words for each vector. One without a gate ends in a general protection fault, and the error
@@ -218,6 +220,7 @@ extern "C" fn exception(frame: &mut Frame, cr2: u64) {
     }
     if frame.vector == PAGE_FAULT
         && let Some((rip, result)) = copy::after_fault(frame.rip, cr2, frame.error_code)
+            .or_else(|| careless::after_fault(frame.rip, cr2, frame.error_code))
     {
         frame.rip = rip;
         frame.registers[RAX] = result;

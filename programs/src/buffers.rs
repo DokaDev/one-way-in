@@ -27,12 +27,24 @@ static AREA: Area = Area(UnsafeCell::new([0; AREA_SIZE as usize]));
 /// All that a program can write and that nothing else uses: the area, the shared page, and the end of
 /// the stack that is reached last.
 fn own_memory() -> [Range<u64>; 3] {
-    let area = AREA.0.get() as u64;
+    let area = area();
     [
         area..area + AREA_SIZE,
         SHARED..SHARED + PAGE,
         STACK_BOTTOM..STACK_BOTTOM + PAGE,
     ]
+}
+
+/// The first bytes of the area.
+pub fn fill(length: u64, value: u8) {
+    (0..length).for_each(|offset| put(area() + offset, value));
+}
+
+/// How many of them have this value.
+pub fn count(length: u64, value: u8) -> u64 {
+    (0..length)
+        .filter(|offset| get(area() + offset) == value)
+        .count() as u64
 }
 
 /// What is in memory at first. The highest bit is 0, so it is never what the kernel writes there.
@@ -59,6 +71,11 @@ fn request(calls: Calls, request: Request, address: u64, length: u64) -> u64 {
     calls.request(request, [address, length, 0, 0, 0, 0])
 }
 
+/// For what fits into the area.
+pub fn area() -> u64 {
+    AREA.0.get() as u64
+}
+
 fn result(answer: u64, length: u64, bytes: u64) -> u64 {
     match answer & REFUSED {
         0 if answer != length => BYTES_WRONG,
@@ -68,7 +85,7 @@ fn result(answer: u64, length: u64, bytes: u64) -> u64 {
 }
 
 pub fn read(calls: Calls, address: u64, length: u64) -> u64 {
-    let area = AREA.0.get() as u64;
+    let area = area();
     for memory in own_memory() {
         memory.for_each(|address| put(address, before(address)));
     }
@@ -92,8 +109,9 @@ pub fn read(calls: Calls, address: u64, length: u64) -> u64 {
     result(answer, length, bytes)
 }
 
-pub fn write(calls: Calls, address: u64, length: u64) -> u64 {
-    let area = AREA.0.get() as u64;
+/// `number` is that of `WriteBuffer`, or of one that does the same.
+pub fn write(calls: Calls, number: u64, address: u64, length: u64) -> u64 {
+    let area = area();
     (0..LARGEST).for_each(|offset| put(area + offset, in_kernel(offset)));
     if request(calls, Request::ReadBuffer, area, LARGEST) != LARGEST {
         return BYTES_WRONG;
@@ -101,7 +119,7 @@ pub fn write(calls: Calls, address: u64, length: u64) -> u64 {
     for memory in own_memory() {
         memory.for_each(|address| put(address, before(address)));
     }
-    let answer = request(calls, Request::WriteBuffer, address, length);
+    let answer = calls.number(number, [address, length, 0, 0, 0, 0]);
     // How many bytes of the buffer have changed, and whether they are the first ones.
     let mut changed = 0;
     let mut wrong = false;

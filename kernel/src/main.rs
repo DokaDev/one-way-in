@@ -9,6 +9,7 @@ mod machine;
 #[allow(dead_code)]
 mod agreed;
 mod boot_info;
+mod careless;
 mod copy;
 mod cpu;
 mod entries;

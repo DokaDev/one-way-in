@@ -2,7 +2,9 @@
 //! What a program gets: page tables of its own, and the pages they lead to. All of it comes from a
 //! fixed place in the kernel image, one for each program, from the front to the back.
 
-use core::sync::atomic::Ordering::Relaxed;
+use core::sync::atomic::{AtomicU64, Ordering::Relaxed};
+
+use one_way_in::PROGRAM_END;
 
 use crate::agreed::{ASK, SHARED, STACK_BOTTOM, STACK_TOP};
 use crate::image;
@@ -42,9 +44,11 @@ pub struct Pages {
 impl Pages {
     /// The tables of a program with nothing in the lower half. `from` are the tables of the loader.
     ///
-    /// The CPU does not use the pages of this number any more.
-    pub fn new(number: usize, from: u64) -> Self {
-        let [top, shared] = [TOP, SHARED_PAGE].map(|page| &PAGES[number][page]);
+    /// The CPU does not use the pages of this number any more. The shared page is that of the program
+    /// with the second number, which can be the same.
+    pub fn new(number: usize, shared_of: usize, from: u64) -> Self {
+        let top = &PAGES[number][TOP];
+        let shared = &PAGES[shared_of][SHARED_PAGE];
         let mut pages = Pages {
             number,
             used: 2,
@@ -99,6 +103,15 @@ impl Pages {
         }
     }
 
+    /// The last page of the lower half, with these two bytes at its end. No other program has it.
+    pub fn add_last(&mut self, instruction: [u8; 2]) {
+        let page = self.take();
+        let [first, second] = instruction;
+        let bytes = [0, 0, 0, 0, 0, 0, first, second];
+        page.0[511].store(u64::from_le_bytes(bytes), Relaxed);
+        self.map(PROGRAM_END, page, false, true);
+    }
+
     /// The next one, full of zeros.
     fn take(&mut self) -> &'static Page {
         let page = &PAGES[self.number][self.used];
@@ -134,6 +147,19 @@ impl Pages {
 /// program, at an address of the kernel.
 pub fn shared_in_kernel(number: usize) -> &'static Page {
     &PAGES[number][SHARED_PAGE]
+}
+
+/// What maps this page of a program, in the tables with this address.
+pub fn entry_of(top: u64, address: u64) -> &'static AtomicU64 {
+    let mut table = top & ADDRESS;
+    for level in (1..4).rev() {
+        // SAFETY: a table of a program.
+        let entry = unsafe { memory::entry(table + index(address, level)) }.load(Relaxed);
+        assert!(entry & PRESENT != 0, "no table for {address:#x}");
+        table = entry & ADDRESS;
+    }
+    // SAFETY: as above.
+    unsafe { memory::entry(table + index(address, 0)) }
 }
 
 /// Offset of the entry in a table of this level. The lowest is 0.

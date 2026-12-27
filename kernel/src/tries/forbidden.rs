@@ -91,6 +91,9 @@ pub fn all(gs: &str, protections: Protections) {
         let goes_through = emulated && NOT_EMULATED.contains(&act);
         instruction(gs, act, if goes_through { GOES_THROUGH } else { expected });
     }
+    // KVM takes it for a request to itself, and answers with an error.
+    let expected = if emulated { UD } else { GOES_THROUGH };
+    instruction(gs, Forbidden::Vmmcall, expected);
     for act in READ_TABLES {
         let expected = if protections.umip { GP } else { GOES_THROUGH };
         instruction(gs, act, expected);

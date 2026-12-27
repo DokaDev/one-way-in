@@ -13,10 +13,10 @@ use crate::image;
 use crate::memory;
 use crate::pages;
 use crate::timer;
-use crate::turns::{self, End, Start};
+use crate::turns::{End, Start, TURN_US};
 
 use super::registers::is_right;
-use super::{LIMIT_US, Text, beside_work, report};
+use super::{LIMIT_US, Text, beside_work, report, together};
 
 /// What comes out if the kernel reads the buffer, and if it writes it. If a page is missing behind
 /// others, the last number says how the bytes are after a copy that did not look before.
@@ -176,7 +176,7 @@ pub fn all(check: Check) {
 }
 
 /// Error and state of the bytes, as the programs with one buffer put them together.
-fn name_of(end: End) -> Text {
+pub fn name_of(end: End) -> Text {
     let End::Asked(number) = end else {
         return Text::new(format_args!("{end}"));
     };
@@ -198,15 +198,10 @@ fn name_of(end: End) -> Text {
 /// Three programs hand over the largest buffers and cut each other off in the middle of the copy.
 fn often(check: Check) {
     const TIME_US: u64 = 20_000;
-    let numbers = [1, 2, 3].map(|owner| {
-        turns::start(&Start {
-            program: Program::Buffers,
-            way: Way::SyscallSysret,
-            arguments: [timer::from_us(TIME_US) << 8 | owner, 0],
-        })
-    });
-    let ran = turns::run(LIMIT_US);
-    let ends = numbers.map(|number| ran.ends[number].expect("was started"));
+    let argument = timer::from_us(TIME_US) << 8;
+    let starts = [1, 2, 3]
+        .map(|owner| Start::new(Program::Buffers, Way::SyscallSysret, [argument | owner, 0]));
+    let (ends, ran) = together(starts, LIMIT_US, TURN_US);
     let right = ends.into_iter().all(is_right);
     let [first, second, third] = ends;
     report(

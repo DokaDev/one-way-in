@@ -90,6 +90,14 @@ pub fn is_emulated() -> bool {
     __cpuid(1).ecx & HYPERVISOR != 0 && name.as_flattened() == b"TCGTCGTCGTCG"
 }
 
+/// Whether `SYSRET` to an address that is not canonical ends in the program. With the other vendor the
+/// exception comes in the kernel, on the stack pointer of the program.
+pub fn is_amd() -> bool {
+    let name = __cpuid(0);
+    let name = [name.ebx, name.edx, name.ecx].map(u32::to_le_bytes);
+    name.as_flattened() == b"AuthenticAMD"
+}
+
 /// Which of the protections against programs, and against mistakes of the kernel with them, are on.
 #[derive(Clone, Copy)]
 pub struct Protections {

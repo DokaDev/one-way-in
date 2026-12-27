@@ -82,6 +82,31 @@ numbered! {
         Buffers = 8,
         /// Requests in the shared page. (How many rounds.)
         Page = 9,
+        /// Requests with numbers that are none.
+        Unknown = 10,
+        /// Announces more requests in the shared page than there are places, and takes some back.
+        Announce = 11,
+        /// Ends with a request in the shared page, with others before and behind it.
+        EndInPage = 12,
+        /// Asks the kernel to look at the shared page, again and again. (For how long.)
+        Look = 13,
+        /// Changes all words of the shared page, again and again. (For how long, an address in the
+        /// kernel.)
+        Change = 14,
+        /// One of [`Careless`], with the alignment check flag set. Ends with the answer. (Which one.)
+        Careless = 15,
+        /// As `WriteBuffer`, with `Careless::PageGone`. (Address, length.)
+        PageGone = 16,
+        /// Asks for a buffer of `LENGTH` bytes. Ends with the number of bytes that have changed. (Which
+        /// of [`Careless`].)
+        Length = 17,
+        /// Writes `OTHER_LENGTH` over it.
+        ChangeLength = 18,
+        /// Gives up the CPU inside a request. Ends with what is in a preserved register then. (What it
+        /// puts there.)
+        GiveUpInside = 19,
+        /// Makes a request with the last two bytes of the lower half.
+        LastPage = 20,
     }
 }
 
@@ -148,8 +173,46 @@ numbered! {
         Divide = 51,
         /// A division by 0 with vector registers, after turning that exception on.
         VectorError = 52,
+        /// Ends with what is in `rax` afterwards.
+        Vmmcall = 53,
     }
 }
+
+numbered! {
+    /// Requests with which the kernel does something wrong on purpose. It knows them only during the
+    /// tries that are made for them.
+    Careless {
+        /// Reads memory of the program outside of the copy. (Address.)
+        Use = 0x100,
+        /// Calls a function of the program. (Address.)
+        Execute = 0x101,
+        /// `WriteBuffer`, and between check and copy the second page is taken away.
+        PageGone = 0x102,
+        /// `WriteBuffer` with the length in the shared page. Another program has its turn between check
+        /// and copy. (Address.)
+        LengthOnce = 0x103,
+        /// The same, and the length is read again for the copy.
+        LengthTwice = 0x104,
+        /// `GiveUp`, also with one stack for two programs.
+        GiveUpInside = 0x105,
+        /// Goes back to this address. Only for `SYSRET`.
+        ReturnTo = 0x106,
+    }
+}
+
+/// What `Careless::Use` finds, if it finds something.
+pub const KNOWN: u64 = 0x1234_5678_9abc_def0;
+/// What the function returns that `Careless::Execute` calls: the code segment.
+pub const KERNEL_CODE: u64 = 0x08;
+
+/// `Program::Look` ends with this if the kernel gave an answer that it must not give. `Program::Change`
+/// never puts it into the page.
+pub const ANSWER_WRONG: u64 = 1 << 63;
+
+/// Word of the shared page with the length for `Careless::LengthOnce` and `LengthTwice`.
+pub const LENGTH_WORD: usize = 511;
+pub const LENGTH: u64 = 16;
+pub const OTHER_LENGTH: u64 = 4096;
 
 /// The lowest 32 bits of the number with which a program ends say what came out. The others are a
 /// count that is only printed.

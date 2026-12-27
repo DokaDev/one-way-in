@@ -4,6 +4,8 @@
 
 mod buffers;
 mod forbidden;
+mod inside;
+mod mistakes;
 mod registers;
 
 use core::fmt;
@@ -15,7 +17,7 @@ use crate::agreed::Program;
 use crate::copy::{self, Check};
 use crate::cpu::Protections;
 use crate::entries::{self, Way};
-use crate::turns::{self, End, Ran, Start};
+use crate::turns::{self, End, Ran, Start, TURN_US};
 
 /// Long enough for every try that ends by itself.
 const LIMIT_US: u64 = 5_000_000;
@@ -33,14 +35,21 @@ pub fn all(protections: Protections) -> [u64; 2] {
             registers::known(way, gs);
             registers::flags(way, gs);
             registers::stack_pointers(way, gs);
+            mistakes::use_address(way, gs, protections);
         }
         forbidden::all(gs, protections);
+        mistakes::return_to(gs);
+        inside::all(gs);
     }
     entries::set_swaps(false);
     for check in Check::ALL {
         copy::set_check(check);
         buffers::all(check);
+        mistakes::page_gone(check);
     }
+    copy::set_check(Check::Tables);
+    mistakes::length_changes();
+    mistakes::one_stack();
     TRIES.each_ref().map(|count| count.load(Relaxed))
 }
 
@@ -83,21 +92,23 @@ impl fmt::Write for Text {
 
 /// Starts this program, and one beside it that works. Both use the same way.
 fn beside_work(program: Program, way: Way, arguments: [u64; 2]) -> (End, Ran) {
-    let start = |program, arguments| {
-        turns::start(&Start {
-            program,
-            way,
-            arguments,
-        })
-    };
-    let number = start(program, arguments);
-    let work = start(Program::Work, [STEPS, 0]);
-    let ran = turns::run(LIMIT_US);
-    let end = ran.ends[number].expect("was started");
+    let ([end], ran) = together([Start::new(program, way, arguments)], LIMIT_US, TURN_US);
+    (end, ran)
+}
+
+/// Starts these programs, which get the numbers from 0 on, and one more that works.
+fn together<const N: usize>(starts: [Start; N], limit_us: u64, turn_us: u64) -> ([End; N], Ran) {
+    let way = starts[0].way;
+    let numbers = starts.map(|start| turns::start(&start));
+    let work = turns::start(&Start::new(Program::Work, way, [STEPS, 0]));
+    let ran = turns::run(limit_us, turn_us);
     let right = ran.ends[work] == Some(End::Asked(result_of_work(STEPS)));
     // Nothing that is tried goes on when the program beside it is disturbed.
     assert!(right, "the work beside it ended with {:x?}", ran.ends[work]);
-    (end, ran)
+    (
+        numbers.map(|number| ran.ends[number].expect("was started")),
+        ran,
+    )
 }
 
 const STEPS: u64 = 1000;
@@ -120,12 +131,13 @@ impl fmt::Display for End {
     }
 }
 
-/// Programs that say themselves whether all was right: one request for nothing, and many in the shared
-/// page.
+/// Programs that say themselves whether all was right.
 fn by_itself(way: Way, gs: &str) {
     for (name, program, argument) in [
         ("nothing", Program::Nothing, 0),
         ("shared_page", Program::Page, 200),
+        ("announced", Program::Announce, 0),
+        ("unknown_numbers", Program::Unknown, 0),
     ] {
         let (end, _) = beside_work(program, way, [argument, 0]);
         report(

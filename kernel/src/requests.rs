@@ -7,6 +7,7 @@ use core::sync::atomic::AtomicU64;
 use one_way_in::numbers::{ARGUMENTS, Error, Request, to_word};
 use one_way_in::{Access, Ring, WORDS};
 
+use crate::careless;
 use crate::copy::copy;
 use crate::memory::Page;
 use crate::pages::PROGRAMS;
@@ -23,7 +24,9 @@ pub extern "C" fn request(
     number: u64,
 ) -> u64 {
     let arguments = [first, second, third, fourth, fifth, sixth];
-    to_word(Request::from_number(number).and_then(|request| carry_out(request, arguments)))
+    to_word(careless::request(number, arguments).unwrap_or_else(|| {
+        Request::from_number(number).and_then(|request| carry_out(request, arguments))
+    }))
 }
 
 fn carry_out(request: Request, arguments: [u64; ARGUMENTS]) -> Result<u64, Error> {

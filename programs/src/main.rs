@@ -7,6 +7,7 @@
 mod agreed;
 mod buffers;
 mod call;
+mod careless;
 mod forbidden;
 #[path = "../../src/numbers.rs"]
 #[allow(dead_code)]
@@ -17,9 +18,9 @@ mod registers;
 use core::arch::asm;
 use core::panic::PanicInfo;
 
-use agreed::{FINISHED, Instruction, Program};
+use agreed::{Careless, FINISHED, Instruction, Program};
 use call::Calls;
-use numbers::Request;
+use numbers::{Error, REFUSED, Request};
 
 /// The kernel sets the stack pointer as after a call.
 #[unsafe(no_mangle)]
@@ -33,9 +34,22 @@ extern "C" fn _start(program: u64, instruction: u64, argument: u64, second: u64)
         Program::StackPointer => registers::stack_pointer(calls, argument),
         Program::Forbidden => forbidden::act(argument, second),
         Program::ReadBuffer => buffers::read(calls, argument, second),
-        Program::WriteBuffer => buffers::write(calls, argument, second),
+        Program::WriteBuffer => {
+            buffers::write(calls, Request::WriteBuffer as u64, argument, second)
+        }
         Program::Buffers => buffers::often(calls, argument),
         Program::Page => page::rounds(calls, argument),
+        Program::Unknown => unknown(calls),
+        Program::Announce => page::announce(calls),
+        Program::EndInPage => page::end(calls),
+        Program::Look => page::look(calls, argument),
+        Program::Change => page::change(calls, argument, second),
+        Program::Careless => careless::any(calls, argument),
+        Program::PageGone => buffers::write(calls, Careless::PageGone as u64, argument, second),
+        Program::Length => careless::length(calls, argument),
+        Program::ChangeLength => careless::change_length(),
+        Program::GiveUpInside => careless::give_up_inside(argument),
+        Program::LastPage => careless::last_page(),
     };
     calls.end(result)
 }
@@ -45,6 +59,24 @@ fn nothing(calls: Calls) -> u64 {
         0 => FINISHED,
         _ => 0,
     }
+}
+
+/// All 64 bits of the number count: each one that exists, with one bit more, and some others.
+fn unknown(calls: Calls) -> u64 {
+    let refused = REFUSED | Error::NoSuchRequest as u64;
+    let more = |request: Request| (3..64).map(move |bit| request as u64 | 1 << bit);
+    let mut tried = 0;
+    for number in Request::ALL
+        .into_iter()
+        .flat_map(more)
+        .chain([7, REFUSED, u64::MAX])
+    {
+        if calls.number(number, [0; 6]) != refused {
+            return number << 8;
+        }
+        tried += 1;
+    }
+    FINISHED | tried << 32
 }
 
 /// The kernel does the same calculation, without the requests.

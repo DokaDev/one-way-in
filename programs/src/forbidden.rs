@@ -91,6 +91,11 @@ pub fn act(which: u64, address: u64) -> u64 {
                 "vdivss xmm0, xmm0, xmm0",
                 control = in(reg) &0_u32,
             ),
+            Forbidden::Vmmcall => {
+                let answer: u64;
+                asm!("vmmcall", inout("rax") u64::MAX >> 1 => answer);
+                return answer;
+            }
         }
     }
     0

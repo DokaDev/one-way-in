@@ -8,9 +8,9 @@ use crate::agreed::{FINISHED, Program, REGISTERS, WRONG};
 use crate::entries::Way;
 use crate::memory::Page;
 use crate::timer;
-use crate::turns::{self, End, Ran, Start};
+use crate::turns::{End, Ran, Start, TURN_US};
 
-use super::{LIMIT_US, STEPS, beside_work, report, result_of_work};
+use super::{LIMIT_US, beside_work, report, together};
 
 const RIGHT: &str = "all_right";
 
@@ -43,21 +43,10 @@ pub fn is_right(end: End) -> bool {
 /// one works.
 pub fn known(way: Way, gs: &str) {
     const TIME_US: u64 = 20_000;
-    let start = |program, argument| {
-        turns::start(&Start {
-            program,
-            way,
-            arguments: [argument, 0],
-        })
-    };
-    let numbers =
-        [1, 2, 3].map(|owner| start(Program::Registers, timer::from_us(TIME_US) << 8 | owner));
-    let work = start(Program::Work, STEPS);
-    let Ran { ends, counts } = turns::run(LIMIT_US);
-    let ends_of_three = numbers.map(|number| ends[number].expect("was started"));
-    let came_out = if ends[work] != Some(End::Asked(result_of_work(STEPS))) {
-        "work_disturbed"
-    } else if ends_of_three.into_iter().all(is_right) {
+    let argument = timer::from_us(TIME_US) << 8;
+    let starts = [1, 2, 3].map(|owner| Start::new(Program::Registers, way, [argument | owner, 0]));
+    let (ends_of_three, Ran { counts, .. }) = together(starts, LIMIT_US, TURN_US);
+    let came_out = if ends_of_three.into_iter().all(is_right) {
         RIGHT
     } else {
         "registers_wrong"

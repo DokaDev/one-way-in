@@ -20,7 +20,7 @@ use crate::switch;
 use crate::timer;
 use crate::vectors;
 
-const TURN_US: u64 = 1000;
+pub const TURN_US: u64 = 1000;
 
 /// What a program is started with.
 #[derive(Clone, Copy)]
@@ -28,6 +28,22 @@ pub struct Start {
     pub program: Program,
     pub way: Way,
     pub arguments: [u64; 2],
+    /// Number of the program whose shared page it has too.
+    pub shared_with: Option<usize>,
+    /// The two bytes at the end of the last page of the lower half, if it has that page.
+    pub last_page: Option<[u8; 2]>,
+}
+
+impl Start {
+    pub fn new(program: Program, way: Way, arguments: [u64; 2]) -> Self {
+        Start {
+            program,
+            way,
+            arguments,
+            shared_with: None,
+            last_page: None,
+        }
+    }
 }
 
 /// How a program ended.
@@ -61,6 +77,8 @@ pub struct Counts {
     /// How often a program was cut off for another one, and how often of these inside the kernel.
     pub cuts: u64,
     pub cuts_in_kernel: u64,
+    /// Whether the time was over while a program was inside the kernel.
+    pub over_in_kernel: bool,
     /// How often its own trap flag led each program to a debug exception, and where the last one was.
     pub traps: [(u64, u64); PROGRAMS],
 }
@@ -68,6 +86,7 @@ pub struct Counts {
 const NONE: Counts = Counts {
     cuts: 0,
     cuts_in_kernel: 0,
+    over_in_kernel: false,
     traps: [(0, 0); PROGRAMS],
 };
 
@@ -102,6 +121,10 @@ struct Now {
     running: usize,
     /// When `run` ends, whatever the programs do.
     limit: u64,
+    /// How long each one may keep the CPU.
+    turn: u64,
+    /// On purpose wrong: the first two programs have the same stack in the kernel.
+    one_stack: bool,
     counts: Counts,
 }
 
@@ -113,6 +136,8 @@ static NOW: Shared<Now> = Shared::new(Now {
     page_tables: [0; PROGRAMS + 1],
     running: MAIN,
     limit: 0,
+    turn: 0,
+    one_stack: false,
     counts: NONE,
 });
 
@@ -124,10 +149,12 @@ impl Now {
         self.programs[number].is_some_and(|program| program.end.is_none())
     }
 
-    /// The next one that has not ended, which can be the same again, or the main stack.
+    /// The next one that has not ended, which can be the same again, or the main stack. After that one
+    /// it is the turn of the first.
     fn next(&self) -> usize {
+        let last = self.running.min(PROGRAMS - 1);
         (1..=PROGRAMS)
-            .map(|distance| (self.running % PROGRAMS + distance) % PROGRAMS)
+            .map(|distance| (last + distance) % PROGRAMS)
             .find(|number| self.is_ready(*number))
             .unwrap_or(MAIN)
     }
@@ -141,7 +168,8 @@ impl Now {
             program.segments = segments::data();
         }
         if let Some(Some(program)) = self.programs.get(to) {
-            entries::set_running(program.way, Stack::Program(to).range().end);
+            let stack = Stack::Program(if self.one_stack && to == 1 { 0 } else { to });
+            entries::set_running(program.way, stack.range().end);
             vectors::load(to);
             segments::set_data(program.segments);
         }
@@ -169,7 +197,11 @@ pub fn start(start: &Start) -> usize {
     );
     let mut numbers = now.programs.iter();
     let number = numbers.position(Option::is_none).expect("a free number");
-    let pages = Pages::new(number, now.page_tables[MAIN]);
+    let shared_of = start.shared_with.unwrap_or(number);
+    let mut pages = Pages::new(number, shared_of, now.page_tables[MAIN]);
+    if let Some(instruction) = start.last_page {
+        pages.add_last(instruction);
+    }
     now.page_tables[number] = pages.top();
     now.programs[number] = Some(Running {
         program: start.program,
@@ -194,16 +226,17 @@ pub fn start(start: &Start) -> usize {
     number
 }
 
-/// Lets the programs that were started take turns, for at most this time. Afterwards all numbers are
-/// free again.
-pub fn run(limit_us: u64) -> Ran {
+/// Lets the programs that were started take turns of this length, for at most this time. Afterwards all
+/// numbers are free again.
+pub fn run(limit_us: u64, turn_us: u64) -> Ran {
     let time = cpu::now();
     {
         let mut now = NOW.borrow();
         now.limit = time + timer::from_us(limit_us);
+        now.turn = timer::from_us(turn_us);
         now.counts = NONE;
+        timer::set(time + now.turn);
     }
-    timer::set(time + timer::from_us(TURN_US));
     go_on(|now| now.next());
     let mut now = NOW.borrow();
     Ran {
@@ -252,6 +285,21 @@ pub fn stop(exception: Exception) -> ! {
     end(End::Stopped(exception))
 }
 
+/// From now on the first two programs have one stack in the kernel, or each its own again.
+pub fn set_one_stack(one: bool) {
+    NOW.borrow().one_stack = one;
+}
+
+pub fn have_one_stack() -> bool {
+    NOW.borrow().one_stack
+}
+
+/// The second program does not get the CPU again.
+pub fn end_second() {
+    let mut now = NOW.borrow();
+    now.programs[1].as_mut().expect("a second program").end = Some(End::TimeOver);
+}
+
 /// The trap flag of the running program has led to an exception in front of this address.
 pub fn traced(rip: u64) {
     let mut now = NOW.borrow();
@@ -268,9 +316,10 @@ pub extern "C" fn tick(code_segment: u64) {
     go_on(|now| {
         let time = cpu::now();
         if time >= now.limit {
+            now.counts.over_in_kernel = code_segment & 3 == 0;
             return MAIN;
         }
-        timer::set(time + timer::from_us(TURN_US));
+        timer::set(time + now.turn);
         let next = now.next();
         if next != now.running {
             now.counts.cuts += 1;

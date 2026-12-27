@@ -72,15 +72,28 @@ pub unsafe fn clear(number: usize) {
 /// program gave them. Returns the length.
 pub fn copy(access: Access, address: u64, length: u64) -> Result<u64, Error> {
     let range = UserRange::new(address, length)?;
+    copy_in_two_steps(access, range, || Ok(range))
+}
+
+/// Checks this range, and copies the one that `between` returns.
+pub fn copy_in_two_steps(
+    access: Access,
+    range: UserRange,
+    between: impl FnOnce() -> Result<UserRange, Error>,
+) -> Result<u64, Error> {
     let buffer = BUFFERS[turns::running()].0.get().cast::<u8>();
     let check = CHECK.load(Relaxed);
-    if check == Check::DirectMap as u64 {
-        through_direct_map(access, &find(access, range)?, buffer);
+    let pieces = if check == Check::Bounds as u64 {
+        None
     } else {
-        if check == Check::Tables as u64 {
-            find(access, range)?;
+        Some(find(access, range)?)
+    };
+    let range = between()?;
+    match pieces {
+        Some(pieces) if check == Check::DirectMap as u64 => {
+            through_direct_map(access, &pieces, buffer);
         }
-        at_addresses(access, range, buffer)?;
+        _ => at_addresses(access, range, buffer)?,
     }
     Ok(range.length())
 }
@@ -125,7 +138,7 @@ fn at_addresses(access: Access, range: UserRange, buffer: *mut u8) -> Result<(),
 }
 
 /// Set in what `copy_bytes` returns if it did not come to the end.
-const FAULT: u64 = 1 << 32;
+pub const FAULT: u64 = 1 << 32;
 
 /// The only place where the kernel uses addresses of a program, and where `SMAP` lets it. Returns 0,
 /// or `FAULT` and the error code of the page fault that has ended it.
@@ -155,10 +168,12 @@ unsafe extern "C" {
     static copy_ends: u8;
 }
 
+/// Its end.
+pub const LOWER_HALF: u64 = 1 << 47;
+
 /// For a page fault of the kernel at `rip`. If it was the copy, and the address one of a program,
 /// returns where the kernel goes on, and what is in `rax` then.
 pub fn after_fault(rip: u64, address: u64, error_code: u64) -> Option<(u64, u64)> {
-    const LOWER_HALF: u64 = 1 << 47;
     (rip == &raw const copy_may_fault as u64 && address < LOWER_HALF)
         .then_some((&raw const copy_ends as u64, FAULT | error_code))
 }
