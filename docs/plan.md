@@ -51,7 +51,8 @@ A program that does what it must not is ended with a report that names it. Anoth
 | all registers full of known values, on every way | the preserved ones unchanged, the others hold nothing of the kernel, vector registers included |
 | flags set before the call: direction, alignment check, trap, nested task, I/O level | the kernel does not see them, the program gets back only what it may change |
 | the stack pointer is 0, not canonical, or in the kernel, and the program calls | the call works, nothing is written there |
-| the call is the last instruction before the end of the lower half | `SYSRET` to an address that is not canonical: on an AMD CPU the exception comes in the program. It cannot happen if that last page is never given out |
+| the call is the last instruction before the end of the lower half | `SYSRET` to an address that is not canonical. Only without KVM: some AMD CPUs malfunction when they execute code in that page ([cpu-rules.md](cpu-rules.md#sysret)). It cannot happen if the page is never given out |
+| with KVM instead: the kernel puts such an address into the return address before `SYSRET` | on an AMD CPU the exception comes in the program and not in the kernel |
 | address and length: in the kernel, over the end of the lower half, around 2^64, a gap in the middle, read-only, length 0, largest length | refused with an error, no byte outside changed, in all ways to check |
 | the length lies in memory and another program changes it between check and use | with two reads the kernel copies more than it checked. With one read it does not |
 | the page is taken away between check and use | page fault in the kernel, the call ends with an error |
