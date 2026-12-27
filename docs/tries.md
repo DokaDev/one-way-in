@@ -18,8 +18,8 @@ Without a request:
 
 | Tried | Came out |
 |---|---|
-| two programs that only count are cut off again and again, with known values in 13 registers. One of them has direction, nested task, alignment check and identification set | registers and flags are unchanged |
-| four programs that fill registers, vector registers, their memory and the buffer in the kernel, one after the other, then a new one that looks. The same for one that begins when the timer cuts off a program with values in 13 registers | everything is 0 or as after a reset, also the buffer in the kernel |
+| two programs that only count are cut off again and again, with known values in 13 registers and in `ds`, `es`, `fs` and `gs`. One of them has direction, nested task, alignment check and identification set | registers, segments and flags are unchanged |
+| four programs that fill registers, vector registers, their memory and the buffer in the kernel, one after the other, then a new one that looks. The same for one that begins when the timer cuts off a program with values in 13 registers and these four segments | everything is 0 or as after a reset, also the buffer in the kernel |
 
 ## Requests in the shared page
 
