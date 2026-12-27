@@ -32,9 +32,9 @@ No effect, and no test failed:
 
 ## Kernel
 
-`tools/kernel_mistakes.py`, or with numbers or a part of a name to run only some; `tools/kernel_mistakes.py list` prints all. Each mistake gets a boot of its own with all 688 tries, with KVM. Without KVM not done yet.
+`tools/kernel_mistakes.py`, or with numbers or a part of a name to run only some; `tools/kernel_mistakes.py list` prints all. Each mistake gets a boot of its own with all tries, 675 in the first run and 688 now, and a second boot if only the limit in time or the program beside the tries notices it. 90 of the 205 boots that noticed something ended before the last try. The mistake with the stack of the double fault is booted with an overflow of the main stack instead. All with KVM. Without KVM not done yet.
 
-| Part | Mistakes | Noticed | No effect | No try for it | Mostly noticed first by |
+| Part | Mistakes | Noticed | No effect | No try for it | Most often noticed first by |
 |---|---|---|---|---|---|
 | registers and arguments of a request | 16 | 16 | 0 | 0 | registers |
 | interrupts and flags at the entries | 19 | 18 | 1 | 0 | `NMI` at every place |
@@ -58,12 +58,12 @@ In the first run 199 were noticed. The other six were gaps in the tries, which a
 |---|---|
 | trap flag of the program lost in the call gate | The number of debug exceptions was printed, but not judged |
 | programs have the base of the kernel in `gs` | The first program that loaded a segment took the wrong base away before anything looked at it |
-| `r9` not cleared for a new program | No program began right after the timer had cut off another one. Then a second gap: the kernel uses `r9` last for the segment `fs` of the program that it leaves, and that was always 0 |
-| `r11` not cleared for a new program | The first of these two |
+| `r9` not cleared for a new program | The program that looks for what is left ran only after programs that had ended, never right after the timer had cut off another one. Then a second gap: the kernel uses `r9` last for the segment `fs` of the program that it leaves, and that was always 0 |
+| `r11` not cleared for a new program | The first of these two. It is also noticed by the same program at the very start of the tries, which is new there too |
 | alignment check counts for programs | No program read at an odd address with the flag set |
 | last page of the lower half allowed | What was expected came from the same file as the mistake, and moved with it |
 
-No effect:
+No effect. The boots show only that nothing noticed these five. The reasons come from reading the code and the rules of the CPU:
 
 | Mistake | Why nothing changes |
 |---|---|
@@ -73,7 +73,7 @@ No effect:
 | user bit for the half of the kernel, in the highest table only | The tables below do not have it, and the CPU wants it at every level |
 | task state segment open to programs | In 64-bit mode nothing that a program may execute uses it |
 
-Could show, but no try looks there:
+Could show, but no try looks there. This too is from reading:
 
 | Mistake | What it would take |
 |---|---|
@@ -81,9 +81,9 @@ Could show, but no try looks there:
 | machine check without a stack of its own | A machine check |
 | an `NMI` ends the program that it comes in | An `NMI` outside of the walk. It would end the machine |
 
-- Six of the 205 were noticed only after the tries had changed, the others with the tries of `8c61420` or later. Not all 213 were booted again with the last state of the tries. 14 were put in a second time, the six above among them, and came out the same.
-- The timer that is not set again is noticed by the limit in time alone, 44 s after the start, in all three boots. Nothing says what is wrong.
-- 11 are noticed only because the program that works beside each try ends in another way than it should. All of them did so in two boots of two.
+- 199 of the 205 were noticed with the tries of `8c61420`, the other six only after the tries had changed. Not all 213 were booted again with the last state of the tries. 25 were, the six above among them: 23 noticed, 2 without effect, as expected.
+- The timer that is not set again is noticed by the limit of 45 s alone, in both boots that are in the logs. Nothing says what is wrong.
+- 11 are noticed only because the program that works beside each try ends in another way than it should. Each was booted twice for that. Only the second boot is in the log.
 - Two are noticed by the check of an index in a list that is full, which was not made for them: the status of the debug exception not taken back, and any length allowed.
 - With the table of allowed ports inside the task state segment a program ended the whole machine, through the port that is there for the end of the tries.
 - `r9` and `r11` show only because of what this compiler leaves in them. Another one may leave 0.
