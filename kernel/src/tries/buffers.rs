@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //! Addresses and lengths that a program hands over.
 
-use one_way_in::PROGRAM_END;
 use one_way_in::numbers::{Error, LARGEST};
 
 use crate::agreed::{
@@ -17,6 +16,9 @@ use crate::turns::{End, Start, TURN_US};
 
 use super::registers::is_right;
 use super::{LIMIT_US, Text, beside_work, report, together};
+
+/// Written out here, so that a mistake in the library does not change what is expected.
+const PROGRAM_END: u64 = 0x7fff_ffff_f000;
 
 /// What comes out if the kernel reads the buffer, and if it writes it. If a page is missing behind
 /// others, the last number says how the bytes are after a copy that did not look before.

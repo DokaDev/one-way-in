@@ -19,7 +19,7 @@ const GP: &str = "GP:0x0";
 const UD: &str = "UD:0x0";
 const GOES_THROUGH: &str = "goes_through";
 
-const INSTRUCTIONS: [(Forbidden, &str); 44] = [
+const INSTRUCTIONS: [(Forbidden, &str); 45] = [
     (Forbidden::Hlt, GP),
     (Forbidden::Cli, GP),
     (Forbidden::Sti, GP),
@@ -66,6 +66,8 @@ const INSTRUCTIONS: [(Forbidden, &str); 44] = [
     (Forbidden::Undefined, UD),
     (Forbidden::Divide, "DE:0x0"),
     (Forbidden::VectorError, "XM:0x0"),
+    // The kernel does not let the flag count.
+    (Forbidden::Misaligned, GOES_THROUGH),
 ];
 /// QEMU without KVM lets a program execute the first two, and knows no exceptions of the vector
 /// registers.

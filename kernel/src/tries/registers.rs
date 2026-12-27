@@ -106,10 +106,16 @@ pub fn flags(way: Way, gs: &str) {
     for (name, flags) in FLAGS {
         let (end, ran) = beside_work(Program::Flags, way, [flags, 0]);
         let (traps, last) = ran.counts.traps[0];
+        // Its own trap flag leads to one exception, behind the request.
+        let trapped = traps == flags >> 8 & 1;
         report(
             format_args!("flags way={way} gs={gs} set={name}"),
             RIGHT,
-            if is_right(end) { RIGHT } else { "wrong" },
+            match (is_right(end), trapped) {
+                (false, _) => "wrong",
+                (true, false) => "trap_flag_lost",
+                (true, true) => RIGHT,
+            },
             format_args!("{} traps={traps} last={last:#x}", Wrong(end)),
         );
     }

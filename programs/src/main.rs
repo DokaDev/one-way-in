@@ -92,6 +92,7 @@ fn fresh(calls: Calls) -> u64 {
     let found = [
         !registers,
         !registers::are_vectors_new(),
+        !registers::gs_starts_at_0(),
         !buffers::is_memory_new(),
         !buffers::is_kernel_buffer_new(calls),
     ];

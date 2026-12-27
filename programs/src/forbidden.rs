@@ -115,6 +115,18 @@ pub fn act(which: u64, address: u64) -> u64 {
                 inout("rax") Request::Nothing as u64 => _,
                 clobber_abi("C"),
             ),
+            Forbidden::Misaligned => asm!(
+                "pushfq",
+                "or qword ptr [rsp], {flag}",
+                "popfq",
+                "mov {word:e}, [{address} + 1]",
+                "pushfq",
+                "xor qword ptr [rsp], {flag}",
+                "popfq",
+                address = in(reg) &NO_TABLE,
+                word = out(reg) _,
+                flag = const 1 << 18,
+            ),
             Forbidden::Vmmcall => {
                 let answer: u64;
                 asm!("vmmcall", inout("rax") u64::MAX >> 1 => answer);

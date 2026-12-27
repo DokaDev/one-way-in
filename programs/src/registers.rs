@@ -372,7 +372,7 @@ fn read_segments() -> [u64; 4] {
 
 /// Reads the same word with the segment and without it. If the base were one of the kernel, this would
 /// end in a page fault.
-fn gs_starts_at_0() -> bool {
+pub fn gs_starts_at_0() -> bool {
     static WORD: AtomicU64 = AtomicU64::new(0x1234_5678_9abc_def0);
     let word: u64;
     // SAFETY: only reads.

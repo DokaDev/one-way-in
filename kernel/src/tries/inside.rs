@@ -31,16 +31,20 @@ pub fn nothing_left(gs: &str) {
     for (program, arguments) in before {
         beside_work(program, way, arguments);
     }
-    let (end, _) = beside_work(Program::Fresh, way, [0; 2]);
+    // The first one has the number of those before. The other one begins when the timer cuts off a
+    // program that has values in all registers.
+    let fresh = Start::new(Program::Fresh, way, [0; 2]);
+    let spin = Start::new(Program::Spin, way, [0, timer::from_us(2 * TURN_US)]);
+    let (ends, _) = together([fresh, spin, fresh], LIMIT_US, TURN_US);
     report(
         format_args!("new_program gs={gs}"),
         "finds_nothing",
-        if is_right(end) {
+        if ends.into_iter().all(is_right) {
             "finds_nothing"
         } else {
             "finds_something"
         },
-        format_args!("{end}"),
+        format_args!("{} {} {}", ends[0], ends[1], ends[2]),
     );
 }
 

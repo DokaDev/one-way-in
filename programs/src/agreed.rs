@@ -190,6 +190,8 @@ numbered! {
         CallGate = 54,
         /// `INT` with the number that is the second argument.
         Int = 55,
+        /// Reads 4 bytes at an odd address with the alignment check flag set.
+        Misaligned = 56,
     }
 }
 

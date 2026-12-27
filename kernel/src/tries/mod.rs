@@ -147,6 +147,8 @@ impl fmt::Display for End {
 /// Programs that say themselves whether all was right.
 fn by_itself(way: Way, gs: &str) {
     for (name, program, argument) in [
+        // Before another program loads `gs`, which can take away a base that is wrong.
+        ("fresh", Program::Fresh, 0),
         ("nothing", Program::Nothing, 0),
         ("shared_page", Program::Page, 200),
         ("announced", Program::Announce, 0),
