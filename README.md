@@ -44,7 +44,7 @@ All tries run in one boot, with KVM and without: [tries.md](docs/tries.md).
 - A page that is taken from the program after the check: with the addresses of the program the copy faults, through the direct map nobody notices.
 - If two programs give up the CPU inside a request and share one stack in the kernel, the first comes back with the registers of the second.
 - An address that is not canonical for the way back: `SYSRET` faults in the program on this CPU by AMD, `IRETQ` and the far `RET` fault in the kernel, `IRETQ` with the base of the program in `gs` if the entry uses `SWAPGS`. QEMU without KVM raises all of them in the program.
-- Mistakes were put in on purpose, one at a time. 129 of 134 in the code that looks at requests and addresses were noticed, 205 of 213 in the kernel. What about the others: [mistakes.md](docs/mistakes.md).
+- Mistakes were put in on purpose, one at a time. 129 of 134 in the code that looks at requests and addresses were noticed, 205 of 213 in the kernel, 71 of 84 in the code that measures. What about the others: [mistakes.md](docs/mistakes.md).
 
 ## Measurements
 

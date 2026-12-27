@@ -89,3 +89,46 @@ Could show, but no try looks there. This too is from reading:
 - Two are noticed by the check of an index in a list that is full, which was not made for them: the status of the debug exception not taken back, and any length allowed.
 - With the table of allowed ports inside the task state segment a program ended the whole machine, through the port that is there for the end of the tries.
 - `r9` and `r11` show only because of what this compiler leaves in them. Another one may leave 0.
+
+## Measuring
+
+`tools/measuring_mistakes.py`, or with numbers or a part of a name to run only some; `tools/measuring_mistakes.py list` prints all. A mistake in code that measures gives a number that looks like any other. Each one was put in alone, and the part of the measurements that has it was booted with KVM, at 1bfd40d.
+
+| Part of `kernel/src/measure/` | Mistakes | Noticed by the boot | Noticed by `tools/join.py` | Not noticed |
+|---|---|---|---|---|
+| one request, and what all parts use | 38 | 25 | 4 | 9 |
+| what is in it | 12 | 8 | 2 | 2 |
+| page faults | 6 | 6 | 0 | 0 |
+| many requests | 5 | 2 | 1 | 2 |
+| other page tables | 9 | 8 | 1 | 0 |
+| from one program to another | 5 | 4 | 1 | 0 |
+| bytes from a program | 9 | 9 | 0 | 0 |
+| all | 84 | 62 | 9 | 13 |
+
+- 61 of the 71 are noticed by one kind of check only. The checks in the boot need no known time: the same work timed in two ways, bits in the answers of the requests, how often something was done, registers that the entry leaves behind, whether the code has the instructions of its name, known times in, known median out.
+- `tools/join.py` notices 9 because a row has another name or is missing, next to a boot without a mistake.
+- Three are noticed only because the two ways do not agree, so they rest on time: something leaves the virtual machine before each try, and two about where a time from one program to another begins and ends. Each was booted twice, with the same result.
+- That the slowest of three passes is taken instead of the fastest was noticed only by chance, in 2 of 8 runs. Then a check was added that does not rest on time. With it the mistake was noticed in both runs; the other 83 were not run again with it.
+
+Not noticed, and a number in the table would be wrong or could be:
+
+| Mistake | What changes |
+|---|---|
+| no fence before reading the clock, behind it, or none of the two | Only the empty try gets shorter on this CPU. 200 multiplications that wait for each other take the same |
+| the compiler knows how often the work is done | Only the empty try gets shorter |
+| every try longer than the median counts as "outside" | The column says how many tries something came into from outside. No check knows how many there should be |
+| the loop of the comparison is empty | The first row, the one without a request, gets shorter |
+| the difference for a part the other way round | The sign. Some parts really make no entry longer |
+| parts that the kernel does not have in the sum of the parts | The sum in the notes on what an entry consists of |
+| the page counts as faster when it is slower | The line that says from how many requests on the page is worth it. The rows themselves are right |
+
+Not noticed, and nothing in the logs is different:
+
+| Mistake | Why |
+|---|---|
+| the answers of the requests are not looked at in a try | Shows only if an answer is wrong too |
+| no tries to warm up | A few slow ones among so many move neither the median nor the 99 % |
+| the longest of three goes instead of the shortest | The three are not further apart than two boots |
+| the answers in the shared page are not read | The same |
+
+For the ten boots of [measurements.md](measurements.md) all 1470 lines that the kernel makes from rows were calculated again from the rows, outside the kernel: differences, sums, from how many requests on the page is worth it. All are right. So the last three mistakes of the first table are not in these numbers.
