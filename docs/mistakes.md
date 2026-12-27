@@ -14,6 +14,8 @@ A single mistake is put into a copy of the code, the tests run, and the result s
 | shared page | 38 | 34 | 4 |
 | all | 135 | 129 | 6 |
 
+One of the 135 is the control, a change that is no mistake.
+
 No effect, and no test failed:
 
 | Mistake | Why nothing changes |
