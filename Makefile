@@ -10,7 +10,9 @@ check:
 	    cargo clippy --all-targets -- -D warnings && \
 	    cargo build --lib --target x86_64-unknown-none && \
 	    cargo test && \
-	    cd kernel && cargo fmt --check && \
+	    cd programs && cargo fmt --check && \
+	    cargo clippy --release --target-dir /work/build/target-programs -- -D warnings && \
+	    cd ../kernel && cargo fmt --check && \
 	    for run in "" $(RUNS); do \
 	        cargo clippy --target-dir /work/build/target-kernel --features "$$run" -- -D warnings && \
 	        cargo build --release --target-dir /work/build/target-kernel --features "$$run" || exit 1; \
