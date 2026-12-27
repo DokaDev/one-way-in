@@ -290,7 +290,7 @@ Setting the base of GS from a program:
 |---|---|
 | `WRGSBASE`, if CR4 bit 16 is 1 | every canonical one, addresses of the kernel as well |
 | `MOV GS`, `POP GS` with a selector of the GDT | the base of the entry, 32 bits |
-| null selector | AMD: the base stays (AMD 2 §4.5.3) |
+| null selector | older AMD CPUs: the base stays (AMD 2 §4.5.3). CPUs with CPUID 8000_0021h EAX bit 6: it becomes 0. Linux asks for the bit and tries it out on some CPUs that do not have it: [common.c L1936-L1990](https://github.com/torvalds/linux/blob/a79543c10b2022bbe6bc557a4c2f945f3b959e9e/arch/x86/kernel/cpu/common.c#L1936-L1990). The CPU used here has the bit |
 
 - With CR4 bit 16 = 0 the four instructions `RDFSBASE`, `RDGSBASE`, `WRFSBASE`, `WRGSBASE` give `#UD` at every CPL (AMD 3, Intel 2 RDFSBASE).
 - Conclusion: "the base of GS is in the upper half, so the exchange has been made" holds only as long as programs cannot use `WRGSBASE`. With it, a handler has to find its data without GS: from a stack of its own (IST), or from the number of the CPU.
