@@ -20,9 +20,9 @@
 
 `SYSENTER` is to be refused by an AMD CPU in 64-bit mode. That is tried, not used.
 
-The same requests on all ways: nothing, a sum of six numbers, a buffer from the program, a buffer to the program, give up the CPU, end.
+The same requests on all ways: nothing, a sum of six numbers, a buffer from the program, a buffer to the program, give up the CPU, end. One more says that the kernel is to look at the shared page now. It is refused inside the shared page.
 
-What stays the same over a call is one rule for all ways: the registers that an ordinary call preserves are unchanged, the result is in one register, and all others hold nothing that comes from the kernel.
+What stays the same over a call is one rule for all ways: the registers that an ordinary call preserves are unchanged, the result is in one register, and all others hold nothing that comes from the kernel. The highest bit of the result marks an error, so a sum loses that bit.
 
 ## Addresses from a program
 
@@ -32,6 +32,8 @@ What stays the same over a call is one rule for all ways: the registers that an 
 | only compare with the bounds of the lower half | two comparisons | a page fault in the kernel, which goes on at a place named before |
 | look into the page tables and copy through the direct map | every page | refused, and the pages of the program are never used by the kernel |
 | no address at all | | the data is in registers or in the shared page |
+
+A buffer has 1 byte to 64 KiB. The last page of the lower half is never given out. Pages of programs have 4 KiB, larger ones are refused.
 
 With `SMAP` a use of such an address outside the copy is an exception. With `SMEP` the kernel cannot execute what belongs to a program.
 
@@ -57,6 +59,7 @@ A program that does what it must not is ended with a report that names it. Anoth
 | a program ends inside a call, or is cut off inside one | the stack in the kernel is its own, the next one is not disturbed |
 | two programs inside a call at the same time, with one stack for both | one returns into the call of the other |
 | requests in the shared page, while a program changes every word of it at any time | the kernel never leaves the page and never loops for good |
+| more requests announced than the page has places, or some taken back | none is carried out, the call ends with an error, the program goes on |
 
 What goes wrong on purpose ends in the kernel's own report, with a limit in time. Only what comes out differently from what is expected counts as a failure.
 
@@ -81,7 +84,7 @@ After `SYSCALL` the kernel runs with the stack pointer of the program. Interrupt
 | one call | the request for nothing on every way, against an ordinary call in the program |
 | what is in it | stack, saving registers, clearing registers, `SWAPGS`, each left out or added alone |
 | buffers | 8 bytes to 64 KiB on every way to check, `SMAP` on and off |
-| many requests | 1 to 256 in the shared page for each way in |
+| many requests | 1 to 32 in the shared page for each way in. A request with its answer takes 64 bytes, and there are 32 places |
 | other page tables | the kernel not mapped while the program runs: two writes of `CR3`. The CPU used here has no process numbers (`PCID`), so every write removes the translations that are not global |
 | from one program to another | give up the CPU, until the other one is back from its call |
 | exceptions | a page fault that the kernel answers, until the program goes on |
