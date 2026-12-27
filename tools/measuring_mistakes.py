@@ -35,7 +35,7 @@ MISTAKES = {
     "measure-calls": [
         m(TIME, "clock: no fence",
           ('asm!("lfence", "rdtsc", "lfence",', 'asm!("rdtsc",'),
-          hole="Work is timed to its end all the same on the CPU of the measurements. Only the empty try gets shorter"),
+          hole="Every try gets shorter, not only the empty one. Nothing says how long one should be"),
         m(TIME, "clock: no fence before",
           ('asm!("lfence", "rdtsc", "lfence",', 'asm!("rdtsc", "lfence",'),
           hole="As without any fence"),
@@ -49,7 +49,7 @@ MISTAKES = {
           ("for _ in 0..black_box(count) {", "for _ in 0..black_box(count) + 1 {")),
         m(TIME, "a try: the count is known to the compiler",
           ("for _ in 0..black_box(count) {", "for _ in 0..count {"),
-          hole="Only the empty try gets shorter: the work itself cannot be left out"),
+          hole="Only the empty try and the loop of the comparison get shorter: the work itself cannot be left out"),
         m(TIME, "a try: something leaves the machine before each",
           ("    let mut time = |count| {\n",
            """\
@@ -71,7 +71,7 @@ MISTAKES = {
           ("time(job.rounds * job.tries)", "time(job.rounds * job.tries / 2)")),
         m(TIME, "in one go: the longest of three",
           (".map(|_| time(job.rounds * job.tries)).min()", ".map(|_| time(job.rounds * job.tries)).max()"),
-          hole="The three are not further apart than two boots"),
+          hole="In one go gets longer by about 12 %, too little for the check that compares the two ways"),
         m(TIME, "divisor: a try counts as one",
           ("pub fn at_once(self) -> u64 {", "_ => self.rounds,", "_ => 1,")),
         m(TIME, "divisor: twice as many",
