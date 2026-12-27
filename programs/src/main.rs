@@ -9,6 +9,9 @@ mod buffers;
 mod call;
 mod careless;
 mod forbidden;
+mod measure;
+#[allow(dead_code)]
+mod measured;
 #[path = "../../src/numbers.rs"]
 #[allow(dead_code)]
 mod numbers;
@@ -52,6 +55,7 @@ extern "C" fn _start(program: u64, instruction: u64, argument: u64, second: u64)
         Program::LastPage => careless::last_page(),
         Program::FlagsOften => registers::flags_often(calls, argument, second),
         Program::Trapped => careless::trapped(argument),
+        Program::Measure => measure::all(calls, argument, second),
     };
     calls.end(result)
 }

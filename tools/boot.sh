@@ -5,6 +5,7 @@
 # A run is a feature of kernel/Cargo.toml. Without one the kernel makes all tries of docs/plan.md.
 #     page-fault      ends in the report of a page fault
 #     main-overflow   the main stack runs over its end: a double fault, and the report names the stack
+#     measure         times instead of tries, measure-calls and others for a part of them
 # Runs on the host. Exit status 0 only if the kernel reported success. Leaves kernel.log in build/.
 # BOOT_LIMIT changes the limit in time, in seconds. BOOT_CPU is added to the name of the CPU, as in
 # BOOT_CPU=,-smap,-smep,-umip

@@ -75,13 +75,13 @@ impl fmt::Display for Way {
 /// What the entries of `SYSCALL` need before they have a stack: the top of the one of the running
 /// program in the kernel, and a place for the stack pointer of the program. The second is in use only
 /// while interrupts are off.
-static STACKS: [AtomicU64; 2] = [const { AtomicU64::new(0) }; 2];
+pub static STACKS: [AtomicU64; 2] = [const { AtomicU64::new(0) }; 2];
 
 /// Not 0: the entries with `SWAPGS` are in use.
 pub static SWAPS: AtomicU64 = AtomicU64::new(0);
 
 /// The vector of the exception with which the running program makes its requests, or 0.
-static ASKS: AtomicU64 = AtomicU64::new(0);
+pub static ASKS: AtomicU64 = AtomicU64::new(0);
 
 /// `clac` or `stac`. A CPU without `SMAP` does not have them, so their places are written down.
 macro_rules! smap_place {
@@ -426,10 +426,10 @@ const MASK: u64 = TRAP | INTERRUPTS | DIRECTION | LEVEL | NESTED_TASK | ALIGNMEN
 
 const EFER: u32 = 0xc000_0080;
 const STAR: u32 = 0xc000_0081;
-const LSTAR: u32 = 0xc000_0082;
+pub const LSTAR: u32 = 0xc000_0082;
 const SFMASK: u32 = 0xc000_0084;
 const GS_BASE: u32 = 0xc000_0101;
-const OTHER_GS_BASE: u32 = 0xc000_0102;
+pub const OTHER_GS_BASE: u32 = 0xc000_0102;
 
 unsafe extern "C" {
     /// Set by link.ld. Between them are the addresses of all `clac` and `stac`.

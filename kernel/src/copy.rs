@@ -146,7 +146,7 @@ pub const FAULT: u64 = 1 << 32;
 /// # Safety
 /// The range on the side of the kernel is valid, the other one below the end of the lower half.
 #[unsafe(naked)]
-unsafe extern "C" fn copy_bytes(to: *mut u8, from: *const u8, length: u64) -> u64 {
+pub unsafe extern "C" fn copy_bytes(to: *mut u8, from: *const u8, length: u64) -> u64 {
     naked_asm!(
         "mov rcx, rdx",
         smap_place!("stac"),

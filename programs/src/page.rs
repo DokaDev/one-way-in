@@ -19,11 +19,11 @@ pub fn word(offset: usize) -> &'static AtomicU64 {
     unsafe { &*((SHARED as usize + offset) as *const AtomicU64) }
 }
 
-fn place(request: u64) -> usize {
+pub fn place(request: u64) -> usize {
     FIRST_PLACE + request as usize % PLACES * PLACE_SIZE
 }
 
-fn put(request: u64, number: u64, arguments: [u64; ARGUMENTS]) {
+pub fn put(request: u64, number: u64, arguments: [u64; ARGUMENTS]) {
     let place = place(request);
     word(place + NUMBER).store(number, Ordering::Relaxed);
     for (n, argument) in arguments.into_iter().enumerate() {

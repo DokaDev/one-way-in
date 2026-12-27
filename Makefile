@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
-.PHONY: check test boot clean
+.PHONY: check test boot measure clean
 
 # Runs that end in the report of an exception, each a feature of the kernel.
 RUNS = page-fault main-overflow
@@ -13,7 +13,7 @@ check:
 	    cd programs && cargo fmt --check && \
 	    cargo clippy --release --target-dir /work/build/target-programs -- -D warnings && \
 	    cd ../kernel && cargo fmt --check && \
-	    for run in "" $(RUNS); do \
+	    for run in "" $(RUNS) measure; do \
 	        cargo clippy --target-dir /work/build/target-kernel --features "$$run" -- -D warnings && \
 	        cargo build --release --target-dir /work/build/target-kernel --features "$$run" || exit 1; \
 	    done'
@@ -25,6 +25,10 @@ test:
 boot:
 	tools/boot.sh kvm
 	for run in $(RUNS); do tools/boot.sh kvm 256 $$run || exit 1; done
+
+# Times instead of tries. The machine should have nothing else to do.
+measure:
+	tools/boot.sh kvm 256 measure
 
 clean:
 	rm -rf build

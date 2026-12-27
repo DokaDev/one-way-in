@@ -111,6 +111,8 @@ numbered! {
         FlagsOften = 21,
         /// A request with the trap flag set and this stack pointer. (The stack pointer.)
         Trapped = 22,
+        /// Times what it does. (A `Job`, see measured.rs, and a number for some of them.)
+        Measure = 99,
     }
 }
 

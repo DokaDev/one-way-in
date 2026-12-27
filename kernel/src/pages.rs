@@ -24,14 +24,14 @@ const SHARED_PAGE: usize = 1;
 static PAGES: [[Page; EACH]; PROGRAMS] = [const { [const { Page::empty() }; EACH] }; PROGRAMS];
 
 // Bits of an entry.
-const PRESENT: u64 = 1 << 0;
-const WRITABLE: u64 = 1 << 1;
-const USER: u64 = 1 << 2;
-const NOT_EXECUTABLE: u64 = 1 << 63;
-const ADDRESS: u64 = 0x000f_ffff_ffff_f000;
+pub const PRESENT: u64 = 1 << 0;
+pub const WRITABLE: u64 = 1 << 1;
+pub const USER: u64 = 1 << 2;
+pub const NOT_EXECUTABLE: u64 = 1 << 63;
+pub const ADDRESS: u64 = 0x000f_ffff_ffff_f000;
 
 /// The upper half of the highest table, where the kernel and the direct map are.
-const UPPER_HALF: usize = 256;
+pub const UPPER_HALF: usize = 256;
 
 pub struct Pages {
     number: usize,
