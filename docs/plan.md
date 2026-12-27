@@ -15,8 +15,11 @@
 | fast call | `SYSCALL` | `SYSRET` | no | by a mask |
 | fast call, slow way back | `SYSCALL` | `IRETQ` | no | by a mask |
 | call gate | far `CALL` | far `RET` | yes | no |
-| exception | an access or an instruction that is not allowed | `IRETQ` | yes | yes |
+| exception, invalid opcode | `UD2` | `IRETQ` | yes | yes |
+| exception, page fault | an access to one agreed address that is never mapped | `IRETQ` | yes | yes |
 | shared page | nothing, the kernel looks at the requests when it runs anyway | | | |
+
+Each way exists twice, with `SWAPGS` and without it, but for the call gate: it leaves interrupts on, so one can come before the first instruction, with the code segment of the kernel and the base of the program.
 
 `SYSENTER` is to be refused by an AMD CPU in 64-bit mode. That is tried, not used.
 
