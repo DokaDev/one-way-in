@@ -218,3 +218,244 @@ QEMU, [seg_helper.c L1059-L1105](https://github.com/qemu/qemu/blob/98f88efe8f070
 | SS | always loaded in full, with RPL 3 ([L1097-L1101](https://github.com/qemu/qemu/blob/98f88efe8f07067667b8d9b1a5ce9551d34036c1/target/i386/tcg/seg_helper.c#L1097-L1101)) | selector only |
 
 Conclusion: a missing RPL 3 in `STAR`, and a hidden part of SS that is not usable, do not show without KVM.
+
+## Call gates
+
+AMD 2 §4.8.4, §4.8.5, §4.11.2; AMD 3 CALL (Far), RET (Far); Intel 3A §6.8.3.1, §6.8.5.1; Intel 2 CALL, RET.
+
+Descriptor in the GDT, 16 bytes:
+
+| Bytes | |
+|---|---|
+| 0, 1 | target, bits 15:0 |
+| 2, 3 | selector of the code |
+| 4 | 0 (no IST, no count of parameters) |
+| 5 | type 0Ch, bit 4 = 0, DPL in bits 6:5, P in bit 7 |
+| 6, 7 | target, bits 31:16 |
+| 8 to 11 | target, bits 63:32 |
+| 12 to 15 | bits 12:8 have to be 0, so that the upper half is not taken for an entry of its own |
+
+The call:
+
+- Only the indirect form, with an address in memory: opcode FF /3. The direct one (9Ah) gives `#UD` in 64-bit mode.
+- In memory: 4 bytes offset, 2 bytes selector (32-bit operand size). The offset is not used when the selector names a gate. Intel has a form with 8 bytes of offset (REX.W), AMD does not list one.
+- CPL and the RPL of the selector have to be ≤ the DPL of the gate, otherwise `#GP` with the selector of the gate. The target has to be 64-bit code (L = 1, D = 0), otherwise `#GP` with its selector.
+
+What happens from CPL 3 to CPL 0:
+
+| | |
+|---|---|
+| RSP | RSP0 of the TSS. **Not rounded down**: AMD 3 has the rounding only for interrupts, Intel 2 CALL does not name one. RSP0 with 16 as a factor makes the question go away |
+| pushed, 8 bytes each | SS, RSP, CS, RIP. 32 bytes, RIP at the lowest address |
+| SS | null, RPL 0 |
+| flags | **none is saved, none is changed** (AMD 3 CALL: "None", apart from a task switch) |
+| other registers | not touched |
+
+Conclusions from "no flag is changed":
+
+- IF stays 1. An interrupt can come before the first instruction of the kernel. It finds CS of the kernel, but GS is still the one of the program if the kernel uses `SWAPGS`. That is the case for which a handler cannot trust the saved CS. Without `SWAPGS` it is harmless: the stack is already the one of the kernel.
+- TF stays 1. The `#DB` comes after the `CALL`, at CPL 0, on the stack of the kernel. A `#DB` handler that takes one from the kernel for a fault of the kernel can be set off by any program this way.
+- NT stays 1. An `IRETQ` in the kernel, also the one of an interrupt that comes later in the same call, does not see it (the interrupt clears NT and restores it), but one that ends the call does: `#GP(0)`.
+- DF and AC stay. The first instructions have to be a `CLD` and, with `SMAP`, a `CLAC`; or `PUSHFQ` and a `POPFQ` of a fixed value, which does all at once.
+- The program expects its flags back. Only what the kernel saves itself can be restored.
+
+The way back, far `RET` with 64-bit operand size (`RETFQ`, REX.W CB):
+
+- Takes RIP, CS, RSP, SS, with the same checks of CS, SS and RIP as `IRETQ`. The faults come in the kernel.
+- Changes no flags. IF, DF and the rest are what the kernel leaves in them. `STI; RETFQ` leaves no gap: no interrupt comes between the two (Intel 2 STI, AMD 3 STI).
+- Selectors in DS, ES, FS, GS that need a higher privilege are set to null, as with `IRETQ`.
+- Conclusion: does not look at NT, and does not end the holding back of NMIs. The manuals name only `IRET` for both.
+- `IRETQ` can end such a call as well, with a frame that the kernel builds.
+
+QEMU: [seg_helper.c L1720-L1816](https://github.com/qemu/qemu/blob/98f88efe8f07067667b8d9b1a5ce9551d34036c1/target/i386/tcg/seg_helper.c#L1720-L1816), pushes [L1856-L1861](https://github.com/qemu/qemu/blob/98f88efe8f07067667b8d9b1a5ce9551d34036c1/target/i386/tcg/seg_helper.c#L1856-L1861), [L1894-L1897](https://github.com/qemu/qemu/blob/98f88efe8f07067667b8d9b1a5ce9551d34036c1/target/i386/tcg/seg_helper.c#L1894-L1897). No rounding of RSP and no change of flags, as above. It does not check whether the target is canonical ([L1930-L1931](https://github.com/qemu/qemu/blob/98f88efe8f07067667b8d9b1a5ce9551d34036c1/target/i386/tcg/seg_helper.c#L1930-L1931)).
+
+## `SYSENTER`
+
+- AMD: `#UD` in long mode, in 64-bit mode as in compatibility mode. AMD 2 §6.1.2; AMD 3 SYSENTER.
+- Intel: allowed in 64-bit mode (Intel 2 SYSENTER).
+- QEMU: `#UD` in 64-bit mode for every CPU model whose vendor is not Intel: [decode-new.c.inc L2737-L2739](https://github.com/qemu/qemu/blob/98f88efe8f07067667b8d9b1a5ce9551d34036c1/target/i386/tcg/decode-new.c.inc#L2737-L2739), [L1192](https://github.com/qemu/qemu/blob/98f88efe8f07067667b8d9b1a5ce9551d34036c1/target/i386/tcg/decode-new.c.inc#L1192). The model `max` has the vendor AMD without KVM: [cpu.c L5733-L5738](https://github.com/qemu/qemu/blob/98f88efe8f07067667b8d9b1a5ce9551d34036c1/target/i386/cpu.c#L5733-L5738).
+- KVM on AMD: the `#UD` leaves the machine. KVM looks whether it is an instruction that it carries out itself, refuses `SYSENTER` in 64-bit mode and gives the program the `#UD`: [svm.c L2133-L2136](https://github.com/torvalds/linux/blob/a79543c10b2022bbe6bc557a4c2f945f3b959e9e/arch/x86/kvm/svm/svm.c#L2133-L2136), [emulate.c L2441-L2443](https://github.com/torvalds/linux/blob/a79543c10b2022bbe6bc557a4c2f945f3b959e9e/arch/x86/kvm/emulate.c#L2441-L2443), [x86.c L6155-L6162](https://github.com/torvalds/linux/blob/a79543c10b2022bbe6bc557a4c2f945f3b959e9e/arch/x86/kvm/x86.c#L6155-L6162).
+
+## GS, `SWAPGS` and the FSGSBASE instructions
+
+`SWAPGS`: AMD 2 §6.1.3, AMD 3 SWAPGS, Intel 2 SWAPGS.
+
+- Exchanges the base of GS with the register C0000102h. No other register, no memory, no flag. 64-bit mode only. `#GP(0)` with CPL not 0.
+- It does not know which of the two values belongs to the kernel. Two in a row change nothing. So every entry has to know whether the exchange has been made already.
+- No way in does it by itself, except event delivery with FRED (Intel 2 SWAPGS).
+
+Setting the base of GS from a program:
+
+| Way | Which values |
+|---|---|
+| `WRGSBASE`, if CR4 bit 16 is 1 | every canonical one, addresses of the kernel as well |
+| `MOV GS`, `POP GS` with a selector of the GDT | the base of the entry, 32 bits |
+| null selector | AMD: the base stays (AMD 2 §4.5.3) |
+
+- With CR4 bit 16 = 0 the four instructions `RDFSBASE`, `RDGSBASE`, `WRFSBASE`, `WRGSBASE` give `#UD` at every CPL (AMD 3, Intel 2 RDFSBASE).
+- Conclusion: "the base of GS is in the upper half, so the exchange has been made" holds only as long as programs cannot use `WRGSBASE`. With it, a handler has to find its data without GS: from a stack of its own (IST), or from the number of the CPU.
+- A program that loads a selector into GS changes the base that the kernel finds in C0000102h after the exchange, nothing else.
+
+A CPU can run ahead past a `SWAPGS` that depends on a condition, in both directions: [CVE-2019-1125](https://www.cve.org/CVERecord?id=CVE-2019-1125). Linux puts an `LFENCE` on both ways: [calling.h L353-L368](https://github.com/torvalds/linux/blob/a79543c10b2022bbe6bc557a4c2f945f3b959e9e/arch/x86/entry/calling.h#L353-L368). An entry without a condition (`SYSCALL`) does not have the question. (Conclusion.)
+
+## NMI
+
+Holding back until `IRET`: [whose-turn-is-it](https://github.com/DokaDev/whose-turn-is-it/blob/main/docs/cpu-rules.md#interrupt-entry). In addition:
+
+- **Only an NMI holds back NMIs.** A `#DB`, `#PF` or `#MC` handler can be interrupted by one at every instruction. AMD 2 §8.1.4, §8.2.3; Intel 3A §7.7.2.
+- How many NMIs are kept while they are held back was not found in the manuals. KVM keeps one: [x86.c L7844-L7867](https://github.com/torvalds/linux/blob/a79543c10b2022bbe6bc557a4c2f945f3b959e9e/arch/x86/kvm/x86.c#L7844-L7867).
+- An exception inside the NMI handler that ends with `IRETQ` lets the next NMI in, although the first handler has not ended. If both use the same IST, the second frame overwrites the first. (Conclusion from the same sections; it is the reason for the long NMI entry of Linux.)
+- On AMD an `IRETQ` that faults keeps them back (AMD 2 §8.1.4), on Intel not (Intel 3A §7.7.2).
+- The stack: IST if the gate names one; otherwise RSP0 from CPL 3, and the current RSP from CPL 0. In the instructions after `SYSCALL` the current one belongs to the program. So the gate needs an IST. (Conclusion.)
+
+Sending one to itself, x2APIC mode: `WRMSR` to 830h with bits 10:8 = 100b (NMI) and bits 19:18 = 01b (self), 0004_0400h. The vector is ignored. Intel 3A §13.6.1; AMD 2 §16.5, §16.13.
+
+- The self register 83Fh sends only ordinary interrupts (AMD 2 §16.15; Intel 3A §13.12.11).
+- The AMD text describes the NMI message as one "to another" CPU in a list and allows the destination "self" in the field. Not said clearly. KVM and QEMU take it.
+- `WRMSR` to the x2APIC registers does not wait for earlier writes to memory (Intel 3A §13.12.3; AMD 2 §16.11.2).
+
+**An NMI at a chosen place of an entry.** Sent from a `#DB` handler it comes in that handler, not at the place that was interrupted. Conclusion, for a way that leads to the place:
+
+1. The `#DB` handler sends the first NMI. It comes at once.
+2. Its handler sends a second one, which waits.
+3. It goes back without `IRETQ`, so that NMIs stay held back.
+4. The `IRETQ` of the `#DB` handler lets the second one in. Its saved RIP is the place.
+
+Under KVM on AMD without a virtual NMI, the end of that `IRETQ` is found by a trap flag that KVM sets itself. It removes TF afterwards if it was not set before the `IRETQ`: [svm.c L4287-L4293](https://github.com/torvalds/linux/blob/a79543c10b2022bbe6bc557a4c2f945f3b959e9e/arch/x86/kvm/svm/svm.c#L4287-L4293), [svm.c L913-L924](https://github.com/torvalds/linux/blob/a79543c10b2022bbe6bc557a4c2f945f3b959e9e/arch/x86/kvm/svm/svm.c#L913-L924). Conclusion: the frame of the second NMI has TF = 0 even if the `IRETQ` loaded a 1. QEMU without KVM only clears its mark at the end of `IRETQ` ([seg_helper.c L2256](https://github.com/qemu/qemu/blob/98f88efe8f07067667b8d9b1a5ce9551d34036c1/target/i386/tcg/seg_helper.c#L2256)).
+
+Holding back by `MOV SS` and `STI`: KVM on AMD keeps an NMI back too ([svm.c L4136](https://github.com/torvalds/linux/blob/a79543c10b2022bbe6bc557a4c2f945f3b959e9e/arch/x86/kvm/svm/svm.c#L4136)). QEMU without KVM does not, it looks at that mark only for ordinary interrupts ([cpu.c L8661-L8672](https://github.com/qemu/qemu/blob/98f88efe8f07067667b8d9b1a5ce9551d34036c1/target/i386/cpu.c#L8661-L8672)).
+
+## `MOV SS` before an entry
+
+Rules of holding back: [whose-turn-is-it](https://github.com/DokaDev/whose-turn-is-it/blob/main/docs/cpu-rules.md#interrupts-on-and-off). Intel 3A §7.8.3 adds: a data breakpoint on the `MOV SS` itself comes after the next instruction; a single step after it is dropped.
+
+| Next instruction | Where the held back `#DB` comes | On which stack without an IST |
+|---|---|---|
+| `INT n` | first instruction of the handler, CPL 0 | stack of the kernel |
+| `SYSCALL` | first instruction of the kernel, CPL 0 | **stack pointer of the program** |
+
+- [CVE-2018-8897](https://www.cve.org/CVERecord?id=CVE-2018-8897), [XSA-260](https://xenbits.xen.org/xsa/advisory-260.html). A handler that was entered with CS of the kernel took GS for its own.
+- [CVE-2018-1087](https://www.cve.org/CVERecord?id=CVE-2018-1087) is the same in KVM: a guest could make use of it against its own kernel.
+- It needs a breakpoint in DR0 to DR3, which only CPL 0 can set. The `MOV SS` itself is open to a program: with the data selector for programs it works at CPL 3, a null selector gives `#GP` there. AMD 3 MOV.
+- `POP SS` is not there in 64-bit mode. AMD 3 POP.
+
+## Pages of programs
+
+U/S over the levels, error code of the page fault: [fault-on-purpose](https://github.com/DokaDev/fault-on-purpose/blob/main/docs/cpu-rules.md). A page belongs to programs if U/S is 1 in every level.
+
+| | Switched on by | What is refused | Exception |
+|---|---|---|---|
+| `SMEP` | CR4 bit 20, CPUID 7 EBX bit 7 | fetch at CPL < 3 from a page of a program, always | `#PF` |
+| `SMAP` | CR4 bit 21, CPUID 7 EBX bit 20 | reading and writing at CPL < 3 with AC = 0 | `#PF` |
+| `SMAP`, implicit access | same | reading and writing GDT, IDT, TSS in a page of a program, whatever AC and CPL are | `#PF` |
+
+AMD 2 §5.6.5, §5.6.6; Intel 3A §5.6.1.
+
+- `STAC` sets AC, `CLAC` clears it. Nothing else changes. CPL not 0: **`#UD`**, not `#GP`. AMD 3, Intel 2 STAC, CLAC.
+- `SMAP` looks at the page and not at the address. The same page through the direct map (U/S = 0 there) is not covered: a kernel that copies through the direct map needs no `STAC`, and a mistake there is not noticed. (Conclusion.)
+- With CR0.WP = 0 the kernel writes to read-only pages of a program (AMD 2 §5.8.1). A copy into a program relies on WP = 1.
+
+AC on each way:
+
+| Way | AC afterwards |
+|---|---|
+| `INT n`, interrupt, exception | as before |
+| far `CALL` through a gate | as before |
+| `SYSCALL` | 0 if bit 18 of `SFMASK` is 1 |
+| `IRETQ`, `SYSRET` | from the frame, from R11 |
+| far `RET` | as before |
+
+- A program can set AC with `POPFQ`. If the kernel is entered with AC = 1, `SMAP` does nothing until somebody clears it.
+- An exception inside a copy (AC = 1) enters its handler with AC = 1. (Conclusion: `CLAC` belongs into every entry and not only into the one from a program. `IRETQ` brings the 1 back.)
+- At CPL 3, AC with CR0 bit 18 (AM) turns on the alignment check, `#AC`. With AM = 0 it has no effect there. AMD 2 §3.1.1, §3.1.6.
+- `CLAC` is not known to a CPU without `SMAP`: `#UD`. The entry has to be written for both or refuse to run.
+
+QEMU without KVM has `SMEP`, `SMAP`, `UMIP` and FSGSBASE ([cpu.c L877-L892](https://github.com/qemu/qemu/blob/98f88efe8f07067667b8d9b1a5ce9551d34036c1/target/i386/cpu.c#L877-L892)) and looks at AC as above ([cpu.c L8693-L8697](https://github.com/qemu/qemu/blob/98f88efe8f07067667b8d9b1a5ce9551d34036c1/target/i386/cpu.c#L8693-L8697)).
+
+## What a program may execute
+
+AMD 2 table 6-1 and AMD 3 at each instruction; Intel 3A §6.9. "Privileged" means CPL 0.
+
+| Instructions | At CPL 3 |
+|---|---|
+| `LGDT`, `LIDT`, `LLDT`, `LTR`, `LMSW`, `CLTS`, `MOV` from and to CR0, CR2, CR3, CR4, CR8, `MOV` from and to DR, `RDMSR`, `WRMSR`, `HLT`, `INVD`, `WBINVD`, `INVLPG`, `INVPCID`, `XSETBV`, `SWAPGS`, `SYSRET` | `#GP(0)` |
+| `MOV` with CR1, CR5 to CR7, CR9 to CR15 | `#UD` (AMD 2 §3.1.3, §3.1.4) |
+| `STAC`, `CLAC` | `#UD` |
+| `MONITOR`, `MWAIT` | `#UD`, unless AMD's register C0010015h allows them |
+| `VMRUN`, `VMLOAD`, `VMSAVE`, `CLGI`, `INVLPGA` | `#UD` with EFER.SVME = 0, otherwise `#GP(0)`. KVM runs a guest with SVME = 1, so that the CPU may give `#GP` there: [svm.c L1083-L1087](https://github.com/torvalds/linux/blob/a79543c10b2022bbe6bc557a4c2f945f3b959e9e/arch/x86/kvm/svm/svm.c#L1083-L1087) |
+| `VMMCALL` | `#UD`. **In a machine under KVM no exception**: it leaves the machine, and KVM returns an error in RAX ([x86.c L7424-L7427](https://github.com/torvalds/linux/blob/a79543c10b2022bbe6bc557a4c2f945f3b959e9e/arch/x86/kvm/x86.c#L7424-L7427)) |
+| `CLI`, `STI` | `#GP(0)` if CPL > IOPL |
+| `IN`, `OUT`, `INS`, `OUTS` | `#GP(0)` if CPL > IOPL and the I/O map does not allow the port |
+| `POPFQ` | no exception. IOPL stays, IF stays if CPL > IOPL. AC, DF, TF, NT, ID change |
+| `SGDT`, `SIDT`, `SLDT`, `STR`, `SMSW` | allowed; with CR4 bit 11 (`UMIP`) `#GP(0)` |
+| `RDTSC`, `RDTSCP` | allowed; with CR4 bit 2 (`TSD`) `#GP(0)` |
+| `RDPRU` (AMD) | allowed; with `TSD` **`#UD`**. In a machine under KVM always `#UD`: [svm.c L3480](https://github.com/torvalds/linux/blob/a79543c10b2022bbe6bc557a4c2f945f3b959e9e/arch/x86/kvm/svm/svm.c#L3480) |
+| `RDPMC` | `#GP(0)`; with CR4 bit 8 (`PCE`) allowed |
+| `CPUID` | allowed. Newer AMD CPUs can forbid it (HWCR bit 35): `#GP(0)`. AMD 2 §3.2.10 |
+| `RDPID`, `XGETBV`, `PUSHFQ`, `LAR`, `LSL`, `VERR`, `VERW` | allowed |
+
+What a program learns without asking the kernel:
+
+- `SGDT`, `SIDT`: addresses in the kernel. `UMIP` closes that. Presence: CPUID 7 ECX bit 2.
+- `RDTSCP`, `RDPID`: the value in C0000103h, whatever the kernel puts there.
+- `PUSHFQ`: IF and IOPL. `MOV` from a segment register: the selectors.
+- `LAR`, `LSL`, `VERR`: which entries of the GDT with DPL 3 exist.
+- `RDTSC`: time, exact enough to tell a cached line from another. (Conclusion: with `TSD` a program that measures itself does not work any more.)
+
+## Process numbers and pages that stay
+
+AMD 2 §5.5.1, §5.5.2; Intel 3A §5.10.1, §5.10.2.4, §5.10.4.1. The table for writes of `CR3`: [whose-turn-is-it](https://github.com/DokaDev/whose-turn-is-it/blob/main/docs/cpu-rules.md#fs-gs-and-cr3).
+
+- `PCID`: CPUID 1 ECX bit 17, switched on by CR4 bit 17. Only in long mode and only while CR3[11:0] = 0, otherwise `#GP`.
+- The number is CR3[11:0]. Bit 63 = 1 in the value written to CR3 keeps the translations of that number, 0 removes them. The bit is not stored.
+- `INVPCID` is a feature of its own (CPUID 7 EBX bit 10). A CPU can have it without `PCID`.
+- Translations with the G bit (page table entry bit 8, CR4 bit 7) stay at every write of `CR3` and count for every number (Intel 3A §5.10.2.4).
+- Conclusion for page tables without the kernel: its pages must not have the G bit, otherwise they stay reachable for the CPU after the change. What has to be there with both tables: IDT, GDT, TSS, the first stack and the code of the entry until `CR3` is written. The CPU reads the first three itself at every entry, with the `CR3` of the program.
+- QEMU without KVM has no `PCID` ([cpu.c L809-L814](https://github.com/qemu/qemu/blob/98f88efe8f07067667b8d9b1a5ce9551d34036c1/target/i386/cpu.c#L809-L814)).
+
+## In a virtual machine: KVM on AMD
+
+With nested page tables. What is not set in [svm.c L1133-L1304](https://github.com/torvalds/linux/blob/a79543c10b2022bbe6bc557a4c2f945f3b959e9e/arch/x86/kvm/svm/svm.c#L1133-L1304) or by CPU features in [svm.c L1051-L1125](https://github.com/torvalds/linux/blob/a79543c10b2022bbe6bc557a4c2f945f3b959e9e/arch/x86/kvm/svm/svm.c#L1051-L1125) does not leave the machine.
+
+| | Leaves the machine | |
+|---|---|---|
+| `INT n`, `SYSCALL`, `SYSRET`, far `CALL`, far `RET` | no | not in the list |
+| `IRETQ` | no; the first one after an NMI yes | [L3912-L3915](https://github.com/torvalds/linux/blob/a79543c10b2022bbe6bc557a4c2f945f3b959e9e/arch/x86/kvm/svm/svm.c#L3912-L3915), [L2577-L2591](https://github.com/torvalds/linux/blob/a79543c10b2022bbe6bc557a4c2f945f3b959e9e/arch/x86/kvm/svm/svm.c#L2577-L2591) |
+| `SWAPGS`, `STAC`, `CLAC`, `WRGSBASE`, `POPFQ`, `CLI`, `STI` | no | AMD 2 table 15-7 has no intercept for the first four |
+| write of `CR3`, with and without `PCID` | no | [L1230-L1239](https://github.com/torvalds/linux/blob/a79543c10b2022bbe6bc557a4c2f945f3b959e9e/arch/x86/kvm/svm/svm.c#L1230-L1239) |
+| write of CR4 | yes | [L1145](https://github.com/torvalds/linux/blob/a79543c10b2022bbe6bc557a4c2f945f3b959e9e/arch/x86/kvm/svm/svm.c#L1145) |
+| `#PF`, `#GP` | no | [L1234](https://github.com/torvalds/linux/blob/a79543c10b2022bbe6bc557a4c2f945f3b959e9e/arch/x86/kvm/svm/svm.c#L1234); `#GP` only with a special parameter, [L1155-L1162](https://github.com/torvalds/linux/blob/a79543c10b2022bbe6bc557a4c2f945f3b959e9e/arch/x86/kvm/svm/svm.c#L1155-L1162) |
+| `#UD`, `#DB`, `#AC`, `#MC` | **yes**, and it is put in again | [L1151-L1154](https://github.com/torvalds/linux/blob/a79543c10b2022bbe6bc557a4c2f945f3b959e9e/arch/x86/kvm/svm/svm.c#L1151-L1154) |
+| `INT1` | yes | [L1189](https://github.com/torvalds/linux/blob/a79543c10b2022bbe6bc557a4c2f945f3b959e9e/arch/x86/kvm/svm/svm.c#L1189) |
+| `INT3` | no | not in the list, except with a debugger |
+| `STAR`, `LSTAR`, `SFMASK`, bases of FS and GS, C0000102h | no | [L793-L802](https://github.com/torvalds/linux/blob/a79543c10b2022bbe6bc557a4c2f945f3b959e9e/arch/x86/kvm/svm/svm.c#L793-L802) |
+| `EFER` | yes | not in that list |
+| `WRMSR` to the x2APIC, NMI to itself | yes | [lapic.c L1472-L1476](https://github.com/torvalds/linux/blob/a79543c10b2022bbe6bc557a4c2f945f3b959e9e/arch/x86/kvm/lapic.c#L1472-L1476); [whose-turn-is-it](https://github.com/DokaDev/whose-turn-is-it/blob/main/docs/cpu-rules.md#in-a-virtual-machine-kvm-on-amd) |
+| `CPUID`, `HLT`, ports, `WBINVD`, `INVD` | yes | [L1172-L1202](https://github.com/torvalds/linux/blob/a79543c10b2022bbe6bc557a4c2f945f3b959e9e/arch/x86/kvm/svm/svm.c#L1172-L1202) |
+| `RDTSC`, `SGDT`, `SIDT` | no | not in the list |
+| first use of a page of memory | yes, once | nested page fault |
+
+- An intercepted `CPUID` leaves before any exception is looked at. For ports, `HLT`, `INVD` and the control registers the `#GP` of a program comes first, and the machine is not left (AMD 2 table 15-7).
+- Conclusion for measurements: the ways in and out, `CR3`, `SWAPGS` and a page fault that the kernel answers can be measured in a machine. `SYSENTER`, `UD2`, single steps and NMIs cannot: they contain the way to KVM and back.
+- The KVM that runs on a machine may be older than the commit read here.
+
+## Without KVM: what QEMU does differently
+
+| | A CPU | QEMU |
+|---|---|---|
+| `SYSRET`, RCX not canonical | AMD: in the program; Intel: in the kernel | same, by the vendor of the CPU model |
+| SS after `SYSRET` | AMD: selector only, RPL as in `STAR` | always complete with RPL 3 |
+| `IRETQ`, RIP not canonical | `#GP(0)` in the kernel | `#GP(0)` in the program |
+| far `CALL`, target of the gate not canonical | `#GP(0)` before the change | at the first fetch |
+| NMI after `MOV SS`, `STI` | held back (AMD 2 §8.1.4, for `MOV SS`) | comes |
+| `VMMCALL` | `#UD` | `#UD` |
+| `RDPMC` where it is allowed | value | `#UD`, not implemented: [misc_helper.c L78-L89](https://github.com/qemu/qemu/blob/98f88efe8f07067667b8d9b1a5ce9551d34036c1/target/i386/tcg/misc_helper.c#L78-L89) |
+| times | | mean nothing |
+
+## Open
+
+- Whether FS and GS keep their base when `IRETQ` or far `RET` sets the selector to null, is not in the manuals.
+- Whether a `#DB` by TF after `SYSCALL` comes as concluded, is not in the manuals for `SYSCALL`.
+- AMD on code in the last page of the lower half: no document found.
+- RF after `IRETQ`: AMD 3 contradicts itself.
+- Whether AMD CPUs take an NMI with the destination "self": the list in AMD 2 §16.5 names only other CPUs.
