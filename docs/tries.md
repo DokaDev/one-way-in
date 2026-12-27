@@ -1,6 +1,6 @@
 # Tries
 
-What the kernel tries at every start, and what came out. Each try prints one line that begins with `TRY`. The part before the bar is the same with KVM and without it.
+What the kernel tries at every start, and what came out. Each try prints one line that begins with `TRY`. The part before the bar is the same with KVM and without it, but for three acts named below.
 
 Beside every program that is tried another one calculates with requests of its own, on the same way. Its result has to be right each time.
 
@@ -28,7 +28,22 @@ Through the call gate the flag comes along into the kernel. The first exception 
 
 | Tried | Came out |
 |---|---|
-| `SYSENTER` | invalid opcode, with KVM and without it |
+| 27 privileged instructions: `HLT`, `CLI`, `STI`, ports, control and debug registers, model specific registers, tables of the CPU, `INVLPG`, `INVD`, `WBINVD`, `XSETBV`, `SWAPGS`, `SYSRET`, `RDPMC` | general protection fault |
+| `SGDT`, `SIDT`, `SLDT`, `STR`, `SMSW` | general protection fault. Without `UMIP` they go through |
+| `CLAC`, `STAC`, `WRGSBASE`, `SYSENTER`, `UD2` | invalid opcode |
+| `IRETQ`, a far jump, `MOV DS`, `MOV SS` with a selector of the kernel | general protection fault that names the selector |
+| `INT n` for a page fault, a debug exception, a breakpoint, the timer, a gate that does not exist | general protection fault that names the gate, not the exception |
+| `INT1` | debug exception. This gate cannot be closed to programs |
+| a division by 0, with ordinary and with vector registers | division error, vector exception |
+| read, write, execute: address 0, code of the kernel, a page of another program, both also through the direct map, the pages between code and constants and around the stack | page fault with that address |
+| write to the own code and constants, execute constants, data, stack, shared page | page fault with that address |
+| push until the stack is full | page fault below the stack |
+
+The program ends, the one beside it does not. The kernel prints which one it was.
+
+QEMU without KVM lets a program execute `INVD` and `WBINVD`, and has no exceptions of the vector registers. Its source says the same: [cpu-rules.md](cpu-rules.md#without-kvm-what-qemu-does-differently). There the tries expect that the three go through.
+
+Not tried: `VMMCALL`, which KVM answers before the kernel sees it.
 
 ## Found on the way
 
