@@ -5,7 +5,7 @@
 use std::panic::{UnwindSafe, catch_unwind};
 
 use one_way_in::numbers::{Error, Request};
-use one_way_in::{Call, Ring, SharedPage, TooMany, UserRange};
+use one_way_in::{Call, Ring, SharedPage, UserRange};
 
 use crate::page::{Page, Program};
 
@@ -36,7 +36,7 @@ impl Mistake {
     pub const ALL: [(Self, &str); 7] = [
         (Self::CountTwice, "HARM: more requests than places"),
         (Self::CountNotChecked, "HARM: more requests than places"),
-        (Self::NumberTwice, "HARM: no request has the number"),
+        (Self::NumberTwice, "HARM: no request here has the number"),
         (Self::AddressTwice, "HARM: copied"),
         (Self::LengthTwice, "HARM: copied"),
         (Self::PlaceFromPage, "HARM: place"),
@@ -78,41 +78,45 @@ pub fn failure(test: impl FnOnce() + UnwindSafe) -> String {
     }
 }
 
-fn with_library<const N: usize>(page: &Page, ring: &mut Ring<Page, N>) -> Option<u64> {
+/// Whether the round was refused.
+fn with_library<const N: usize>(page: &Page, ring: &mut Ring<Page, N>) -> bool {
     let mut round = match ring.round() {
         Ok(round) => round,
-        Err(TooMany(waiting)) => return Some(waiting),
+        Err(error) => {
+            assert_eq!(error, Error::Announced);
+            return true;
+        }
     };
     while let Some(taken) = round.take() {
         page.take(taken.call);
-        let answer = carry_out(page, taken.call);
+        let answer = taken.request();
+        let answer = answer.and_then(|request| carry_out(page, request, taken.call.arguments));
         taken.answer(answer);
     }
-    None
+    false
 }
 
-fn carry_out(page: &Page, call: Call) -> Result<u64, Error> {
-    let request = Request::from_number(call.number)?;
+fn carry_out(page: &Page, request: Request, arguments: [u64; 6]) -> Result<u64, Error> {
     page.call(request as u64);
     match request {
-        Request::Nothing | Request::GiveUp | Request::End => Ok(0),
-        Request::Sum => Ok(call.arguments.into_iter().fold(0, u64::wrapping_add)),
+        Request::Nothing | Request::GiveUp | Request::End | Request::LookAtPage => Ok(0),
+        Request::Sum => Ok(arguments.into_iter().fold(0, u64::wrapping_add)),
         Request::ReadBuffer | Request::WriteBuffer => {
-            let range = UserRange::new(call.arguments[0], call.arguments[1])?;
+            let range = UserRange::new(arguments[0], arguments[1])?;
             page.copy(range.start(), range.length());
             Ok(range.length())
         }
     }
 }
 
-fn by_hand<const N: usize>(page: &Page, mistake: Option<Mistake>) -> Option<u64> {
+fn by_hand<const N: usize>(page: &Page, mistake: Option<Mistake>) -> bool {
     let has = |other| mistake == Some(other);
     let places = N as u64;
     let own_count = page.taken();
 
     let mut waiting = page.read(0).wrapping_sub(own_count);
     if waiting > places && !has(Mistake::CountNotChecked) {
-        return Some(waiting);
+        return true;
     }
     if has(Mistake::CountTwice) {
         waiting = page.read(0).wrapping_sub(own_count);
@@ -158,5 +162,5 @@ fn by_hand<const N: usize>(page: &Page, mistake: Option<Mistake>) -> Option<u64>
         page.write(first + 7, answer);
         page.write(1, own_count + request + 1);
     }
-    None
+    false
 }

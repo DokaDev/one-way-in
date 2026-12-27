@@ -86,9 +86,12 @@ impl<'a> Page<'a> {
         assert!(in_round <= self.places, "HARM: more requests than places");
     }
 
-    /// The kernel calls what belongs to the request with this number.
+    /// The kernel calls what belongs to the request with this number. 6 would look at the page again.
     pub fn call(&self, number: u64) {
-        assert!(number < 6, "HARM: no request has the number {number:#x}");
+        assert!(
+            number < 6,
+            "HARM: no request here has the number {number:#x}"
+        );
     }
 
     /// The kernel uses memory of the program.
@@ -98,8 +101,8 @@ impl<'a> Page<'a> {
         assert!(fits, "HARM: copied {length:#x} bytes at {start:#x}");
     }
 
-    /// `refused` is the number that the kernel gave as the reason for not taking any.
-    pub fn end_round(&self, refused: Option<u64>, exact: bool) {
+    /// `refused` if the kernel did not begin to take any.
+    pub fn end_round(&self, refused: bool, exact: bool) {
         let events = self.events.take();
         if exact {
             self.check_exact(&events, refused);
@@ -112,7 +115,7 @@ impl<'a> Page<'a> {
         self.taken.get()
     }
 
-    fn check_exact(&self, events: &[Event], refused: Option<u64>) {
+    fn check_exact(&self, events: &[Event], refused: bool) {
         let mut events = events.iter().copied();
         let mut next = || events.next().expect("fewer accesses than needed");
         let Event::Read(0, asked) = next() else {
@@ -120,12 +123,11 @@ impl<'a> Page<'a> {
         };
         let before = self.taken_before_round.get();
         let waiting = asked.wrapping_sub(before);
-        if waiting > self.places {
-            assert_eq!(refused, Some(waiting));
+        assert_eq!(refused, waiting > self.places);
+        if refused {
             assert_eq!(events.next(), None, "a refused round goes on");
             return;
         }
-        assert_eq!(refused, None);
         for request in before..before + waiting {
             let first = 8 + (request % self.places) as usize * 8;
             let mut words = [None; 7];

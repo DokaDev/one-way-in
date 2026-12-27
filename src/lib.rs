@@ -31,4 +31,4 @@ mod ring;
 
 pub use pages::{Access, Piece, Pieces, look_up};
 pub use range::{PAGE_SIZE, PROGRAM_END, UserRange};
-pub use ring::{Call, Ring, Round, SharedPage, Taken, TooMany, WORDS};
+pub use ring::{Call, Ring, Round, SharedPage, Taken, WORDS};

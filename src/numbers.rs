@@ -26,16 +26,20 @@ pub enum Request {
     GiveUp = 4,
     /// There is no answer.
     End = 5,
+    /// The kernel takes what is in the shared page now. The answer is how many requests that were.
+    /// Inside the shared page this is no request.
+    LookAtPage = 6,
 }
 
 impl Request {
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 7] = [
         Self::Nothing,
         Self::Sum,
         Self::ReadBuffer,
         Self::WriteBuffer,
         Self::GiveUp,
         Self::End,
+        Self::LookAtPage,
     ];
 
     /// All 64 bits count.
@@ -53,6 +57,7 @@ impl Request {
             Self::WriteBuffer => "write buffer",
             Self::GiveUp => "give up",
             Self::End => "end",
+            Self::LookAtPage => "look at the shared page",
         }
     }
 }
@@ -70,15 +75,19 @@ pub enum Error {
     Missing = 4,
     /// The kernel is to write to a page that the program itself cannot write.
     ReadOnly = 5,
+    /// In the shared page more requests are announced than there are places, or fewer than were
+    /// taken already. None is taken.
+    Announced = 6,
 }
 
 impl Error {
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 6] = [
         Self::NoSuchRequest,
         Self::Length,
         Self::Bounds,
         Self::Missing,
         Self::ReadOnly,
+        Self::Announced,
     ];
 
     pub const fn name(self) -> &'static str {
@@ -88,6 +97,7 @@ impl Error {
             Self::Bounds => "bounds",
             Self::Missing => "missing page",
             Self::ReadOnly => "read-only page",
+            Self::Announced => "wrong count in the shared page",
         }
     }
 }
@@ -113,8 +123,9 @@ pub const fn to_word(answer: Result<u64, Error>) -> u64 {
 /// 3. adds 1 to `ASKED`, after all of them,
 /// 4. finds the answer in the place as soon as `ANSWERED` is more than `n`.
 ///
-/// Requests are carried out and answered in this order. After one that ends the program nothing
-/// more is looked at.
+/// Requests are carried out and answered in this order. "Give up" is answered before the others have
+/// their turn, and the requests after it are carried out when the program has its own again. After
+/// "end" nothing more is looked at.
 pub mod ring {
     /// How many requests the program has put in since the start. Written by the program.
     pub const ASKED: usize = 0;

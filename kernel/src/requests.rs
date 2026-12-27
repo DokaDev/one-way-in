@@ -37,5 +37,7 @@ fn carry_out(call: &Call) -> Result<u64, Error> {
             Ok(0)
         }
         Request::End => turns::end(turns::End::Asked(call.arguments[0])),
+        // The kernel does not look there yet.
+        Request::LookAtPage => Err(Error::NoSuchRequest),
     }
 }

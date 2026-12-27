@@ -19,7 +19,7 @@ fn any_word(rng: &mut Rng, word: usize, taken: u64) -> u64 {
             .wrapping_sub(1),
         1 => taken.wrapping_add(rng.below(3)),
         _ => match word % 8 {
-            0 => rng.below(7),
+            0 => rng.below(8),
             1 => match rng.below(4) {
                 0 => near(rng, 0x7fff_ffff_f000 - 65536),
                 1 => near(rng, 0x7fff_ffff_f000),

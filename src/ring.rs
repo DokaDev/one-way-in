@@ -14,13 +14,18 @@
 //! Nothing else, because only two things that the kernel does depend on the page: how many requests
 //! it takes, at most [`PLACES`] in a round, and the numbers in the copy of a request. Which place
 //! comes next, and so every address that it uses, follows from a count that the program cannot reach.
+//!
+//! What the kernel does with a request that was taken:
+//! - "End": it ends the program and takes nothing more. The request is not answered.
+//! - "Give up": it answers first and then gives the others their turn. The round goes on afterwards.
+//! - Everything else, also an error: it carries out what [`Taken::request`] says and answers.
 
 use core::sync::atomic::{AtomicU64, Ordering};
 
 use crate::numbers::ring::{
     ANSWER, ANSWERED, ASKED, FIRST_ARGUMENT, FIRST_PLACE, NUMBER, PLACE_SIZE, PLACES,
 };
-use crate::numbers::{ARGUMENTS, Error, to_word};
+use crate::numbers::{ARGUMENTS, Error, Request, to_word};
 use crate::range::PAGE_SIZE;
 
 /// Numbers of 8 bytes in a page.
@@ -51,10 +56,6 @@ pub struct Call {
     pub arguments: [u64; ARGUMENTS],
 }
 
-/// The program has announced so many requests that were not taken yet, more than there are places.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct TooMany(pub u64);
-
 /// The kernel's side of a shared page. `N` is the number of places, a power of two. All programs
 /// have [`PLACES`]; tests also use fewer.
 #[derive(Debug)]
@@ -75,12 +76,12 @@ impl<'p, P: SharedPage + ?Sized, const N: usize> Ring<'p, P, N> {
 
     /// Looks how many requests there are. The ones that the program puts in later are for the next
     /// round. 1 read.
-    pub fn round(&mut self) -> Result<Round<'_, 'p, P, N>, TooMany> {
+    pub fn round(&mut self) -> Result<Round<'_, 'p, P, N>, Error> {
         let asked = self.page.read(ASKED / 8);
         // A program that takes requests back has nearly 2^64 waiting.
         let waiting = asked.wrapping_sub(self.taken);
         if waiting > N as u64 {
-            return Err(TooMany(waiting));
+            return Err(Error::Announced);
         }
         Ok(Round {
             ring: self,
@@ -117,6 +118,8 @@ impl<P: SharedPage + ?Sized, const N: usize> Round<'_, '_, P, N> {
 }
 
 /// One request that was taken. The next one can be taken when this one is answered or dropped.
+/// Dropped without an answer only if the program has ended: the count of the next answer would
+/// include this one.
 #[derive(Debug)]
 pub struct Taken<'r, P: ?Sized> {
     /// The copy. Whoever carries out the request has nothing else to look at.
@@ -128,6 +131,15 @@ pub struct Taken<'r, P: ?Sized> {
 }
 
 impl<P: SharedPage + ?Sized> Taken<'_, P> {
+    /// A look at the page from inside the page would be a round inside a round, so it is refused like
+    /// an unknown number.
+    pub fn request(&self) -> Result<Request, Error> {
+        match Request::from_number(self.call.number)? {
+            Request::LookAtPage => Err(Error::NoSuchRequest),
+            request => Ok(request),
+        }
+    }
+
     /// 2 writes.
     pub fn answer(self, answer: Result<u64, Error>) {
         self.page.write(self.place + ANSWER / 8, to_word(answer));

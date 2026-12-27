@@ -58,7 +58,8 @@ fn every<const N: usize>(kernel: Kernel, count: usize) {
                 }
                 1 => any(&[taken, u64::MAX, taken + 1]),
                 _ => match word % 8 {
-                    0 => any(&[2, 1 << 32 | 2]),
+                    // The second one is a request, but not in here.
+                    0 => any(&[2, 6]),
                     // Each address fits with one of the lengths, one with both.
                     1 => any(&[4096, PROGRAM_END - 8]),
                     2 => any(&[8, 16]),

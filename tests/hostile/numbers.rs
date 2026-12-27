@@ -12,6 +12,7 @@ fn requests_have_these_numbers() {
         (3, Request::WriteBuffer, "write buffer"),
         (4, Request::GiveUp, "give up"),
         (5, Request::End, "end"),
+        (6, Request::LookAtPage, "look at the shared page"),
     ];
     assert_eq!(expected.map(|(_, request, _)| request), Request::ALL);
     for (number, request, name) in expected {
@@ -24,7 +25,7 @@ fn requests_have_these_numbers() {
 #[test]
 fn all_other_numbers_are_refused() {
     let refused = |number| assert_eq!(Request::from_number(number), Err(Error::NoSuchRequest));
-    (6..100_000).for_each(refused);
+    (7..100_000).for_each(refused);
     for request in Request::ALL {
         for bit in 3..64 {
             refused(request as u64 | 1 << bit);
@@ -42,6 +43,7 @@ fn errors_have_these_numbers() {
         (3, Error::Bounds, "bounds"),
         (4, Error::Missing, "missing page"),
         (5, Error::ReadOnly, "read-only page"),
+        (6, Error::Announced, "wrong count in the shared page"),
     ];
     assert_eq!(expected.map(|(_, error, _)| error), Error::ALL);
     for (number, error, name) in expected {
