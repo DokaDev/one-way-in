@@ -40,10 +40,12 @@ pub trait SharedPage {
 /// Atomic, because the compiler may read an ordinary number twice instead of keeping it. The order
 /// matters as well: requests are read after their count, answers written before theirs.
 impl SharedPage for [AtomicU64; WORDS] {
+    #[inline]
     fn read(&self, word: usize) -> u64 {
         self[word].load(Ordering::Acquire)
     }
 
+    #[inline]
     fn write(&self, word: usize, value: u64) {
         self[word].store(value, Ordering::Release);
     }

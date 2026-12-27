@@ -74,6 +74,8 @@ pub struct Ran {
 
 #[derive(Clone, Copy)]
 pub struct Counts {
+    /// How often the timer has interrupted.
+    pub ticks: u64,
     /// How often a program was cut off for another one, and how often of these inside the kernel.
     pub cuts: u64,
     pub cuts_in_kernel: u64,
@@ -84,6 +86,7 @@ pub struct Counts {
 }
 
 const NONE: Counts = Counts {
+    ticks: 0,
     cuts: 0,
     cuts_in_kernel: 0,
     over_in_kernel: false,
@@ -321,6 +324,7 @@ pub extern "C" fn tick(code_segment: u64) {
     // Before the switch: the next one runs outside of this interrupt.
     timer::end_of_interrupt();
     go_on(|now| {
+        now.counts.ticks += 1;
         let time = cpu::now();
         if time >= now.limit {
             now.counts.over_in_kernel = code_segment & 3 == 0;

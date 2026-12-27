@@ -4,15 +4,15 @@
 
 use core::arch::x86_64::__cpuid;
 use core::arch::{asm, naked_asm};
-use core::sync::atomic::{AtomicU64, Ordering, Ordering::Relaxed};
+use core::sync::atomic::{AtomicU8, AtomicU64, Ordering, Ordering::Relaxed};
 
 use crate::agreed::{ASK, Instruction, VECTOR};
 use crate::call::Calls;
 use crate::measured::{
     BEFORE, Job, PAGES_TOGETHER, TELL, TOGETHER, TRIES, Tell, Timed, Work, time, time_stamp,
 };
-use crate::numbers::Request;
 use crate::numbers::ring::{ANSWER, ANSWERED, ASKED};
+use crate::numbers::{Error, REFUSED, Request};
 use crate::page;
 
 static TIMES: [AtomicU64; TRIES] = [const { AtomicU64::new(0) }; TRIES];
@@ -114,6 +114,21 @@ pub fn all(calls: Calls, job: u64, second: u64) -> ! {
             });
             tell(Tell::Partner, count, wrong);
         }
+        Work::ReadBuffer | Work::WriteBuffer | Work::Refused => {
+            let (request, answer) = match job.work {
+                Work::ReadBuffer => (Request::ReadBuffer, job.size),
+                Work::WriteBuffer => (Request::WriteBuffer, job.size),
+                _ => (Request::ReadBuffer, REFUSED | Error::Missing as u64),
+            };
+            for_each_instruction!(calls, |calls| {
+                let copy = || calls.request(request, [second, job.size, 0, 0, 0, 0]) ^ answer;
+                let mut timed = time(job, &TIMES, copy);
+                if job.work != Work::Refused {
+                    timed.wrong |= there_and_back(calls, second, job.size);
+                }
+                say(job, timed);
+            });
+        }
         Work::GiveUpOnce => for_each_instruction!(calls, |calls| give_up_once(calls, job, second)),
     }
     tell(Tell::Finished, 0, 0);
@@ -171,6 +186,24 @@ fn give_up_once(calls: Calls, job: Job, number: u64) {
     tell(Tell::Total, total, 0);
     let done = COUNT.of_all().load(Relaxed);
     tell(Tell::Done, done, WRONG.of_all().load(Relaxed));
+}
+
+/// Whether bytes get into the kernel and back again. Returns the bits that are wrong.
+fn there_and_back(calls: Calls, address: u64, length: u64) -> u64 {
+    let place = |offset| {
+        let address = (address + offset) as *mut u8;
+        // SAFETY: the kernel has mapped the buffer for this row, and nobody else uses it now.
+        unsafe { AtomicU8::from_ptr(address) }
+    };
+    let value = |offset: u64| (offset % 251) as u8 + 1;
+    let arguments = [address, length, 0, 0, 0, 0];
+    (0..length).for_each(|offset| place(offset).store(value(offset), Relaxed));
+    let mut wrong = calls.request(Request::ReadBuffer, arguments) ^ length;
+    (0..length).for_each(|offset| place(offset).store(0, Relaxed));
+    wrong |= calls.request(Request::WriteBuffer, arguments) ^ length;
+    (0..length).fold(wrong, |wrong, offset| {
+        wrong | u64::from(place(offset).load(Relaxed) ^ value(offset))
+    })
 }
 
 /// Puts so many requests into the shared page, lets the kernel look, and reads the answers.

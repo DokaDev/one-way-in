@@ -109,6 +109,12 @@ extern "C" fn go_on_behind_access() {
     naked_asm!("add rsp, 8", "add qword ptr [rsp], 2", "iretq")
 }
 
+/// So that the address of an earlier page fault is not taken for a new one.
+pub fn forget_address() {
+    // SAFETY: only page faults use the register, and there is none now.
+    unsafe { asm!("mov cr2, {}", in(reg) 0_u64, options(nomem, nostack, preserves_flags)) };
+}
+
 /// The address of the last page fault.
 pub fn last_address() -> u64 {
     let address;

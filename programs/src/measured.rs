@@ -46,10 +46,16 @@ pub enum Work {
     GiveUpOnce = 10,
     /// Giving up the CPU until `GiveUp` is through.
     Partner = 11,
+    /// The kernel reads so many bytes from the address in the second argument.
+    ReadBuffer = 12,
+    /// The kernel writes so many bytes there.
+    WriteBuffer = 13,
+    /// The kernel is to read so many bytes there, but has to refuse it because a page is missing.
+    Refused = 14,
 }
 
 impl Work {
-    const ALL: [Self; 12] = [
+    const ALL: [Self; 15] = [
         Self::Empty,
         Self::Cpuid,
         Self::Loop,
@@ -62,6 +68,9 @@ impl Work {
         Self::GiveUp,
         Self::GiveUpOnce,
         Self::Partner,
+        Self::ReadBuffer,
+        Self::WriteBuffer,
+        Self::Refused,
     ];
 
     pub fn from_number(number: u64) -> Option<Self> {

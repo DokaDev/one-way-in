@@ -22,6 +22,7 @@ measure-faults = ["measure"]
 measure-many = ["measure"]
 measure-tables = ["measure"]
 measure-giving-up = ["measure"]
+measure-buffers = ["measure"]
 
 # There is no test harness without an operating system.
 [[bin]]

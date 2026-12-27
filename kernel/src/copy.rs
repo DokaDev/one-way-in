@@ -17,6 +17,10 @@ use crate::memory;
 use crate::pages::PROGRAMS;
 use crate::turns;
 
+/// At the start of a page, so that it does not depend on the linker how far it is from the start of one.
+/// If the destination begins 1, 8, 16, 24 or 31 bytes further in its page than the source, `rep movsb`
+/// took more than ten times as long for 4096 bytes on the CPU of the measurements.
+#[repr(align(4096))]
 struct Buffer(UnsafeCell<[u8; LARGEST as usize]>);
 
 // SAFETY: only the requests of one program use it, one after the other, and `clear` before there are

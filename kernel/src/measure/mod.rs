@@ -29,6 +29,7 @@
 //! the same, the row is measured again, with an `AGAIN` line for what is not used. `FAILED` lines
 //! make the boot fail. Nothing is printed between the tries of a row.
 
+mod buffers;
 mod calls;
 mod faults;
 mod forms;
@@ -71,14 +72,28 @@ pub fn all(protections: Protections) -> [u64; 2] {
     tables::set_for_forms(false);
     let mut rows = Rows::start(protections.smap);
     type Part = (bool, fn(&mut Rows));
-    let parts: [Part; 6] = [
+    let parts: [Part; 7] = [
         (cfg!(feature = "measure-calls"), calls::all),
         (cfg!(feature = "measure-inside"), inside::all),
         (cfg!(feature = "measure-faults"), faults::all),
         (cfg!(feature = "measure-many"), many::all),
         (cfg!(feature = "measure-tables"), tables::all),
         (cfg!(feature = "measure-giving-up"), giving_up::all),
+        (cfg!(feature = "measure-buffers"), buffers::all),
     ];
+    // The exit of the others is only worth something if one that leaves the machine is seen.
+    let job = Job {
+        work: Work::Cpuid,
+        rounds: 1,
+        size: 1,
+        tries: 1000,
+    };
+    let task = Task::new(Way::Interrupt, job);
+    let name = format_args!("control way=none");
+    if let Some(times) = rows.row(name, &task, "cpuid") {
+        let exit = rows.exit_of(&times, job);
+        rows.check(name, "leaves the machine", u64::from(exit == "no"), 0);
+    }
     let one_alone = parts.iter().any(|(chosen, _)| *chosen);
     for (chosen, part) in parts {
         if chosen || !one_alone {
@@ -165,6 +180,7 @@ extern "C" fn told(what: u64, first: u64, second: u64) {
     match Tell::from_number(what).expect("one of them") {
         Tell::Begin => {
             open_only(TASK.borrow().as_ref().expect("a task"));
+            faults::forget_address();
             tables::map_together();
             tables::set_for_forms(true);
             // SAFETY: every x86_64 CPU has the register.
@@ -349,6 +365,7 @@ impl Rows {
             }
         }
         let by_partners = (programs - 1) * job.all() * u64::from(partner == Work::Partner);
+        self.check(name, "ticks", ran.counts.ticks, 0);
         self.check(name, "how often", said.done, expected_count(job));
         self.check(name, "by partners", said.by_partners, by_partners);
         self.check(name, "bits in the answers", said.wrong, 0);
@@ -434,8 +451,7 @@ impl Rows {
             let [(_, one), (_, two)] = two_ways;
             println!("AGAIN {name} at_once={at_once} without_empty={one} in_one_go={two}");
         };
-        let one = times.smallest.saturating_sub(empty.smallest) / job.ways_in();
-        let exit = self.left(one);
+        let exit = self.exit_of(&times, job);
         let half = self
             .exit
             .filter(|all| exit == "no" && times.median < 10 * all)
@@ -459,8 +475,10 @@ impl Rows {
         Some(times)
     }
 
-    /// Whether the virtual machine is left by work that takes so long.
-    fn left(&self, time: u64) -> &'static str {
+    /// Whether the virtual machine is left each time the work is done.
+    fn exit_of(&self, times: &Times, job: Job) -> &'static str {
+        let empty = self.empty.expect("measured first");
+        let time = times.smallest.saturating_sub(empty.smallest) / job.ways_in();
         match self.exit {
             None => "none",
             Some(exit) if time > exit / 2 => "yes",
@@ -513,8 +531,9 @@ impl Rows {
         let (start, end) = machine::over_50_ms(cpu::now);
         let found = Ns::of(end - start, 1);
         println!("CLOCK ns_in_50_ms={found}");
-        // Without KVM the end of the 50 ms is seen late by more than that.
-        let parts = if self.exit.is_some() { 1000 } else { 100 };
+        // The real machine can have something else to do at the start or at the end of the 50 ms. Without
+        // KVM the end is seen late by more than that.
+        let parts = if self.exit.is_some() { 200 } else { 100 };
         if (found.0 - NS * 1000).abs() > NS * 1000 / parts {
             self.fail(format_args!("clock"), format_args!("50 ms are {found} ns"));
         }
