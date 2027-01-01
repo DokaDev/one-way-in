@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //! Ranges against page tables in ordinary memory, compared byte by byte with a slow version.
 
-use one_way_in::numbers::Error;
-use one_way_in::{Access, UserRange, look_up};
+use syscall_entry::numbers::Error;
+use syscall_entry::{Access, UserRange, look_up};
 
 use crate::rng::Rng;
 

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //! Addresses and lengths that a program hands over.
 
-use one_way_in::numbers::{Error, LARGEST};
+use syscall_entry::numbers::{Error, LARGEST};
 
 use crate::agreed::{
     AREA_SIZE, ASK, BYTES_BEGUN, BYTES_RIGHT, BYTES_UNCHANGED, Program, SHARED, STACK_BOTTOM,

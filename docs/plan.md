@@ -2,9 +2,9 @@
 
 ## Parts used
 
-- The loader and the machine of [first-light](https://github.com/DokaDev/first-light), as a submodule.
-- Start, segments, exceptions, timer and the switch "switch inside" of [whose-turn-is-it](https://github.com/DokaDev/whose-turn-is-it). Programs take turns in a plain ring. Whose turn it is, is not the question here.
-- The page tables of the loader stay in use for the kernel. [fault-on-purpose](https://github.com/DokaDev/fault-on-purpose) knows no pages for programs. Each program gets a few tables of its own, at fixed addresses in the lower half: code, constants, data, one page shared with the kernel, stack, and gaps between them.
+- The loader and the machine of [uefi-elf-loader](https://github.com/DokaDev/uefi-elf-loader), as a submodule.
+- Start, segments, exceptions, timer and the switch "switch inside" of [context-switching](https://github.com/DokaDev/context-switching). Programs take turns in a plain ring. Whose turn it is, is not the question here.
+- The page tables of the loader stay in use for the kernel. [page-table-protection](https://github.com/DokaDev/page-table-protection) knows no pages for programs. Each program gets a few tables of its own, at fixed addresses in the lower half: code, constants, data, one page shared with the kernel, stack, and gaps between them.
 - The programs are part of the kernel image and are copied from there. They are built for themselves and share only the numbers of the requests with the kernel.
 
 ## Ways in

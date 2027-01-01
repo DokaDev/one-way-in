@@ -8,7 +8,7 @@ license = "GPL-2.0-or-later"
 publish = false
 
 [dependencies]
-one-way-in = { path = ".." }
+syscall-entry = { path = ".." }
 
 # Each is a run that ends in the kernel's own report of one exception.
 [features]

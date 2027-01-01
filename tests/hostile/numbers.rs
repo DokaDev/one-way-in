@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //! The numbers that programs are built with.
 
-use one_way_in::numbers::{Error, Request, ring, to_word};
+use syscall_entry::numbers::{Error, Request, ring, to_word};
 
 #[test]
 fn requests_have_these_numbers() {

@@ -8,8 +8,8 @@ use core::fmt;
 use core::ptr;
 use core::sync::atomic::{AtomicU64, Ordering::Relaxed};
 
-use one_way_in::numbers::{Error, LARGEST};
-use one_way_in::{Access, Pieces, UserRange, look_up};
+use syscall_entry::numbers::{Error, LARGEST};
+use syscall_entry::{Access, Pieces, UserRange, look_up};
 
 use crate::cpu;
 use crate::entries::{clear_alignment_check, smap_place};

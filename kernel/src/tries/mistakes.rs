@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //! What comes of it when the kernel does something wrong, see `careless`.
 
-use one_way_in::numbers::Error;
+use syscall_entry::numbers::Error;
 
 use crate::agreed::{
     AREA_SIZE, BYTES_BEGUN, BYTES_RIGHT, Careless, KERNEL_CODE, KNOWN, LENGTH, OTHER_LENGTH,

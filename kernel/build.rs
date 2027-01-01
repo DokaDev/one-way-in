@@ -32,7 +32,7 @@ fn main() {
 /// kernel looks for whole ones when it starts, but 4 bytes at any offset look like an address too
 /// often.
 fn look_for_addresses(programs: &Path) {
-    /// Link address and largest size of the kernel (boot-info.md of first-light, section 4).
+    /// Link address and largest size of the kernel (boot-info.md of uefi-elf-loader, section 4).
     const KERNEL: Range<u64> = 0xffff_ffff_8000_0000..0xffff_ffff_9000_0000;
 
     let listing = Command::new("objdump")

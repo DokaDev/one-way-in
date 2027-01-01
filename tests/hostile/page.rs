@@ -8,7 +8,7 @@
 
 use std::cell::{Cell, RefCell};
 
-use one_way_in::{Call, SharedPage};
+use syscall_entry::{Call, SharedPage};
 
 /// Gets the word that is read and how many requests were taken so far.
 pub type Program<'a> = dyn FnMut(usize, u64) -> u64 + 'a;

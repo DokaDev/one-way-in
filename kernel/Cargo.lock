@@ -6,9 +6,9 @@ version = 4
 name = "kernel"
 version = "0.1.0"
 dependencies = [
- "one-way-in",
+ "syscall-entry",
 ]
 
 [[package]]
-name = "one-way-in"
+name = "syscall-entry"
 version = "0.1.0"

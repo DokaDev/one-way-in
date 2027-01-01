@@ -5,8 +5,8 @@
 use core::arch::{asm, naked_asm};
 use core::sync::atomic::{AtomicU64, Ordering::Relaxed};
 
-use one_way_in::numbers::{ARGUMENTS, Error};
-use one_way_in::{Access, UserRange};
+use syscall_entry::numbers::{ARGUMENTS, Error};
+use syscall_entry::{Access, UserRange};
 
 use crate::agreed::{ASK, Careless, LENGTH_WORD};
 use crate::copy::{FAULT, LOWER_HALF, copy_in_two_steps, copy_unchecked};

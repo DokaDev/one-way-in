@@ -4,7 +4,7 @@
 
 use core::sync::atomic::{AtomicU64, Ordering::Relaxed};
 
-use one_way_in::PROGRAM_END;
+use syscall_entry::PROGRAM_END;
 
 use crate::agreed::{ASK, SHARED, STACK_BOTTOM, STACK_TOP};
 use crate::image;

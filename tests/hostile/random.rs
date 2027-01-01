@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //! As many places as a page really has, and a program that answers every read with something else.
 
-use one_way_in::numbers::ring::PLACES;
+use syscall_entry::numbers::ring::PLACES;
 
 use crate::by_hand::{Kernel, Mistake, failure, rounds};
 use crate::rng::Rng;

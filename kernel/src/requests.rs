@@ -4,8 +4,8 @@
 use core::cell::UnsafeCell;
 use core::sync::atomic::AtomicU64;
 
-use one_way_in::numbers::{ARGUMENTS, Error, Request, to_word};
-use one_way_in::{Access, Ring, WORDS};
+use syscall_entry::numbers::{ARGUMENTS, Error, Request, to_word};
+use syscall_entry::{Access, Ring, WORDS};
 
 use crate::careless;
 use crate::copy::copy;

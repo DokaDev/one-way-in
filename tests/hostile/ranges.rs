@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //! Address and length, against the rules byte by byte.
 
-use one_way_in::UserRange;
-use one_way_in::numbers::Error;
+use syscall_entry::UserRange;
+use syscall_entry::numbers::Error;
 
 /// The rules once more, in numbers that cannot overflow.
 fn slow(start: u64, length: u64) -> Result<(), Error> {

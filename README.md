@@ -1,4 +1,4 @@
-# one-way-in
+# syscall-entry
 
 Research notes: programs that run outside the kernel, and the ways they get into it, x86_64.
 All ways lead into the same kernel, with the same requests.
@@ -18,7 +18,7 @@ Not looked at: more than one CPU, loading programs from a disk, what speculative
 
 ## Known before the start
 
-From the notes of [first-light](https://github.com/DokaDev/first-light), [fault-on-purpose](https://github.com/DokaDev/fault-on-purpose) and [whose-turn-is-it](https://github.com/DokaDev/whose-turn-is-it):
+From the notes of [uefi-elf-loader](https://github.com/DokaDev/uefi-elf-loader), [page-table-protection](https://github.com/DokaDev/page-table-protection) and [context-switching](https://github.com/DokaDev/context-switching):
 
 - The loader enters the kernel in 64-bit mode with its own page tables. The lower half of the addresses is empty but for what the loader itself needs, and no page is open to programs.
 - An access of a program needs the user bit in the entries of all levels, one of the kernel does not. Two bits of `CR4` turn round what the kernel may do with pages of a program.

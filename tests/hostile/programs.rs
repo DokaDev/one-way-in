@@ -9,8 +9,8 @@ use std::sync::atomic::Ordering::{Acquire, Relaxed, Release};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use one_way_in::numbers::{Error, Request};
-use one_way_in::{Call, Ring, Taken, WORDS};
+use syscall_entry::numbers::{Error, Request};
+use syscall_entry::{Call, Ring, Taken, WORDS};
 
 use crate::page::answer_to;
 use crate::rng::Rng;

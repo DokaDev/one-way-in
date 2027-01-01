@@ -13,7 +13,7 @@ pub const PROGRAM_END: u64 = (1 << 47) - PAGE_SIZE;
 /// one than [`UserRange::new`]:
 ///
 /// ```compile_fail,E0451
-/// let unchecked = one_way_in::UserRange { start: 0, length: u64::MAX };
+/// let unchecked = syscall_entry::UserRange { start: 0, length: u64::MAX };
 /// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct UserRange {

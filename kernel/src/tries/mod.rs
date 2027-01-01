@@ -12,7 +12,7 @@ mod registers;
 use core::fmt;
 use core::sync::atomic::{AtomicU64, Ordering::Relaxed};
 
-use one_way_in::numbers::REFUSED;
+use syscall_entry::numbers::REFUSED;
 
 use crate::agreed::Program;
 use crate::copy::{self, Check};

@@ -4,8 +4,8 @@
 use core::arch::asm;
 use core::sync::atomic::{AtomicU8, Ordering::Relaxed};
 
-use one_way_in::PAGE_SIZE;
-use one_way_in::numbers::LARGEST;
+use syscall_entry::PAGE_SIZE;
+use syscall_entry::numbers::LARGEST;
 
 use crate::agreed::ASK;
 use crate::copy::{self, Check};

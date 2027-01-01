@@ -18,8 +18,8 @@ Sources, retrieved 2026-12-26 and 2026-12-27. Nothing here was tried on a machin
 
 Not repeated here:
 
-- [whose-turn-is-it](https://github.com/DokaDev/whose-turn-is-it/blob/main/docs/cpu-rules.md): frame of an interrupt, IST, interrupts on and off, trap flag, x2APIC, what a call preserves, vector registers, base of FS and GS.
-- [fault-on-purpose](https://github.com/DokaDev/fault-on-purpose/blob/main/docs/cpu-rules.md): entries of the page tables, page fault and its error code, non-canonical addresses, removing old translations.
+- [context-switching](https://github.com/DokaDev/context-switching/blob/main/docs/cpu-rules.md): frame of an interrupt, IST, interrupts on and off, trap flag, x2APIC, what a call preserves, vector registers, base of FS and GS.
+- [page-table-protection](https://github.com/DokaDev/page-table-protection/blob/main/docs/cpu-rules.md): entries of the page tables, page fault and its error code, non-canonical addresses, removing old translations.
 
 ## Segments
 
@@ -85,7 +85,7 @@ I/O map, AMD 2 §12.2.4; Intel 1 §20.5.2:
 
 ## `INT n` and exceptions from a program
 
-The frame, IST and IF: [whose-turn-is-it](https://github.com/DokaDev/whose-turn-is-it/blob/main/docs/cpu-rules.md#interrupt-entry). In addition, AMD 2 §8.7.4, §8.9.3; AMD 3 INT; Intel 2 INT n; Intel 3A §7.12.1.2:
+The frame, IST and IF: [context-switching](https://github.com/DokaDev/context-switching/blob/main/docs/cpu-rules.md#interrupt-entry). In addition, AMD 2 §8.7.4, §8.9.3; AMD 3 INT; Intel 2 INT n; Intel 3A §7.12.1.2:
 
 | Case | Result |
 |---|---|
@@ -132,7 +132,7 @@ Flags, with CPL 0 before:
 - With TF in the frame the `#DB` comes after the first instruction of the program.
 - ES, DS, FS, GS: a selector whose entry has a DPL below the new CPL is set to null (data and non-conforming code). Conclusion: a kernel data selector left in DS is gone after the first return; null in all four from the start costs nothing in 64-bit mode.
 - Whether the base of FS and GS stays when the selector is set to null is not said there. QEMU leaves FS and GS alone if the selector is null already, with a remark that the behaviour of a real CPU was not known: [seg_helper.c L1978-L2002](https://github.com/qemu/qemu/blob/98f88efe8f07067667b8d9b1a5ce9551d34036c1/target/i386/tcg/seg_helper.c#L1978-L2002).
-- NMI: after the end of `IRETQ` they are let in again, on Intel also if it faults (see [whose-turn-is-it](https://github.com/DokaDev/whose-turn-is-it/blob/main/docs/cpu-rules.md#interrupt-entry)).
+- NMI: after the end of `IRETQ` they are let in again, on Intel also if it faults (see [context-switching](https://github.com/DokaDev/context-switching/blob/main/docs/cpu-rules.md#interrupt-entry)).
 
 QEMU does not check RIP: [seg_helper.c L2187](https://github.com/qemu/qemu/blob/98f88efe8f07067667b8d9b1a5ce9551d34036c1/target/i386/tcg/seg_helper.c#L2187). A non-canonical one faults at the first fetch, in the program, and not in the kernel as the manuals say.
 
@@ -169,7 +169,7 @@ AMD 3 SYSCALL; Intel 2 SYSCALL; AMD 2 §6.1.1; Intel 3A §6.8.8.
 
 Linux clears CF, PF, AF, ZF, SF, OF, RF and ID besides these: [common.c L2296-L2305](https://github.com/torvalds/linux/blob/a79543c10b2022bbe6bc557a4c2f945f3b959e9e/arch/x86/kernel/cpu/common.c#L2296-L2305).
 
-**Trap flag.** The change of privilege does not clear TF as such; `INT n` and `INT3` do (Intel 3B §20.3.1.4, AMD 2 §13.1.4). The manuals do not name `SYSCALL` there. Conclusion, with the [table in whose-turn-is-it](https://github.com/DokaDev/whose-turn-is-it/blob/main/docs/cpu-rules.md#trap-flag): with TF = 1 in the program and bit 8 of `SFMASK` 0, the `#DB` comes after `SYSCALL`, at CPL 0, with the first instruction of the kernel as saved RIP. The CPL does not change at that exception, so without an IST the frame goes to the RSP of the program. QEMU looks at TF after the mask was applied: [emit.c.inc L4099-L4104](https://github.com/qemu/qemu/blob/98f88efe8f07067667b8d9b1a5ce9551d34036c1/target/i386/tcg/emit.c.inc#L4099-L4104).
+**Trap flag.** The change of privilege does not clear TF as such; `INT n` and `INT3` do (Intel 3B §20.3.1.4, AMD 2 §13.1.4). The manuals do not name `SYSCALL` there. Conclusion, with the [table in context-switching](https://github.com/DokaDev/context-switching/blob/main/docs/cpu-rules.md#trap-flag): with TF = 1 in the program and bit 8 of `SFMASK` 0, the `#DB` comes after `SYSCALL`, at CPL 0, with the first instruction of the kernel as saved RIP. The CPL does not change at that exception, so without an IST the frame goes to the RSP of the program. QEMU looks at TF after the mask was applied: [emit.c.inc L4099-L4104](https://github.com/qemu/qemu/blob/98f88efe8f07067667b8d9b1a5ce9551d34036c1/target/i386/tcg/emit.c.inc#L4099-L4104).
 
 **Breakpoint and MOV SS.** A data breakpoint on a `MOV SS` is held back until after the next instruction. If that is `SYSCALL`, the `#DB` comes at the first instruction of the kernel, and `SFMASK` does not help, because it is not the trap flag that causes it. [CVE-2018-8897](https://www.cve.org/CVERecord?id=CVE-2018-8897), [XSA-260](https://xenbits.xen.org/xsa/advisory-260.html), [VU#631579](https://www.kb.cert.org/vuls/id/631579). A program cannot write the debug registers itself. Conclusion: an IST for `#DB` helps in every case, whoever sets them.
 
@@ -300,7 +300,7 @@ A CPU can run ahead past a `SWAPGS` that depends on a condition, in both directi
 
 ## NMI
 
-Holding back until `IRET`: [whose-turn-is-it](https://github.com/DokaDev/whose-turn-is-it/blob/main/docs/cpu-rules.md#interrupt-entry). In addition:
+Holding back until `IRET`: [context-switching](https://github.com/DokaDev/context-switching/blob/main/docs/cpu-rules.md#interrupt-entry). In addition:
 
 - **Only an NMI holds back NMIs.** A `#DB`, `#PF` or `#MC` handler can be interrupted by one at every instruction. AMD 2 §8.1.4, §8.2.3; Intel 3A §7.7.2.
 - How many NMIs are kept while they are held back was not found in the manuals. KVM keeps one: [x86.c L7844-L7867](https://github.com/torvalds/linux/blob/a79543c10b2022bbe6bc557a4c2f945f3b959e9e/arch/x86/kvm/x86.c#L7844-L7867).
@@ -327,7 +327,7 @@ Holding back by `MOV SS` and `STI`: KVM on AMD keeps an NMI back too ([svm.c L41
 
 ## `MOV SS` before an entry
 
-Rules of holding back: [whose-turn-is-it](https://github.com/DokaDev/whose-turn-is-it/blob/main/docs/cpu-rules.md#interrupts-on-and-off). Intel 3A §7.8.3 adds: a data breakpoint on the `MOV SS` itself comes after the next instruction; a single step after it is dropped.
+Rules of holding back: [context-switching](https://github.com/DokaDev/context-switching/blob/main/docs/cpu-rules.md#interrupts-on-and-off). Intel 3A §7.8.3 adds: a data breakpoint on the `MOV SS` itself comes after the next instruction; a single step after it is dropped.
 
 | Next instruction | Where the held back `#DB` comes | On which stack without an IST |
 |---|---|---|
@@ -341,7 +341,7 @@ Rules of holding back: [whose-turn-is-it](https://github.com/DokaDev/whose-turn-
 
 ## Pages of programs
 
-U/S over the levels, error code of the page fault: [fault-on-purpose](https://github.com/DokaDev/fault-on-purpose/blob/main/docs/cpu-rules.md). A page belongs to programs if U/S is 1 in every level.
+U/S over the levels, error code of the page fault: [page-table-protection](https://github.com/DokaDev/page-table-protection/blob/main/docs/cpu-rules.md). A page belongs to programs if U/S is 1 in every level.
 
 | | Switched on by | What is refused | Exception |
 |---|---|---|---|
@@ -404,7 +404,7 @@ What a program learns without asking the kernel:
 
 ## Process numbers and pages that stay
 
-AMD 2 §5.5.1, §5.5.2; Intel 3A §5.10.1, §5.10.2.4, §5.10.4.1. The table for writes of `CR3`: [whose-turn-is-it](https://github.com/DokaDev/whose-turn-is-it/blob/main/docs/cpu-rules.md#fs-gs-and-cr3).
+AMD 2 §5.5.1, §5.5.2; Intel 3A §5.10.1, §5.10.2.4, §5.10.4.1. The table for writes of `CR3`: [context-switching](https://github.com/DokaDev/context-switching/blob/main/docs/cpu-rules.md#fs-gs-and-cr3).
 
 - `PCID`: CPUID 1 ECX bit 17, switched on by CR4 bit 17. Only in long mode and only while CR3[11:0] = 0, otherwise `#GP`.
 - The number is CR3[11:0]. Bit 63 = 1 in the value written to CR3 keeps the translations of that number, 0 removes them. The bit is not stored.
@@ -430,7 +430,7 @@ With nested page tables. What is not set in [svm.c L1133-L1304](https://github.c
 | `INT3` | no | not in the list, except with a debugger |
 | `STAR`, `LSTAR`, `SFMASK`, bases of FS and GS, C0000102h | no | [L793-L802](https://github.com/torvalds/linux/blob/a79543c10b2022bbe6bc557a4c2f945f3b959e9e/arch/x86/kvm/svm/svm.c#L793-L802) |
 | `EFER` | yes | not in that list |
-| `WRMSR` to the x2APIC, NMI to itself | yes | [lapic.c L1472-L1476](https://github.com/torvalds/linux/blob/a79543c10b2022bbe6bc557a4c2f945f3b959e9e/arch/x86/kvm/lapic.c#L1472-L1476); [whose-turn-is-it](https://github.com/DokaDev/whose-turn-is-it/blob/main/docs/cpu-rules.md#in-a-virtual-machine-kvm-on-amd) |
+| `WRMSR` to the x2APIC, NMI to itself | yes | [lapic.c L1472-L1476](https://github.com/torvalds/linux/blob/a79543c10b2022bbe6bc557a4c2f945f3b959e9e/arch/x86/kvm/lapic.c#L1472-L1476); [context-switching](https://github.com/DokaDev/context-switching/blob/main/docs/cpu-rules.md#in-a-virtual-machine-kvm-on-amd) |
 | `CPUID`, `HLT`, ports, `WBINVD`, `INVD` | yes | [L1172-L1202](https://github.com/torvalds/linux/blob/a79543c10b2022bbe6bc557a4c2f945f3b959e9e/arch/x86/kvm/svm/svm.c#L1172-L1202) |
 | `RDTSC`, `SGDT`, `SIDT` | no | not in the list |
 | first use of a page of memory | yes, once | nested page fault |

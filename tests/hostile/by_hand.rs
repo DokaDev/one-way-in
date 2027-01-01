@@ -4,8 +4,8 @@
 
 use std::panic::{UnwindSafe, catch_unwind};
 
-use one_way_in::numbers::{Error, Request};
-use one_way_in::{Call, Ring, SharedPage, UserRange};
+use syscall_entry::numbers::{Error, Request};
+use syscall_entry::{Call, Ring, SharedPage, UserRange};
 
 use crate::page::{Page, Program};
 
